@@ -250,6 +250,8 @@
     authEmail: document.getElementById('authEmail'),
     authEmailLabel: document.getElementById('authEmailLabel'),
     authPassword: document.getElementById('authPassword'),
+    authPasswordLabel: document.getElementById('authPasswordLabel'),
+    authForgotBtn: document.getElementById('authForgotBtn'),
     authSubmitBtn: document.getElementById('authSubmitBtn'),
     authToggleHint: document.getElementById('authToggleHint'),
     authSwitchLink: document.getElementById('authSwitchLink'),
@@ -318,6 +320,13 @@
     modalMetaTag: document.getElementById('modalMetaTag'),
     videoIframe: document.getElementById('videoIframe'),
     playerLoader: document.getElementById('playerLoader'),
+    playerAdOverlay: document.getElementById('playerAdOverlay'),
+    playerAdTimer: document.getElementById('playerAdTimer'),
+    playerAdProgressFill: document.getElementById('playerAdProgressFill'),
+    playerAdUpgradeBtn: document.getElementById('playerAdUpgradeBtn'),
+    playerAdSkipBtn: document.getElementById('playerAdSkipBtn'),
+    playerAdBanner: document.getElementById('playerAdBanner'),
+    playerBannerUpgradeBtn: document.getElementById('playerBannerUpgradeBtn'),
     serverPills: document.getElementById('serverPills'),
     tvEpisodesSection: document.getElementById('tvEpisodesSection'),
     seasonSelect: document.getElementById('seasonSelect'),
@@ -334,6 +343,12 @@
     modalWatchlistBtn: document.getElementById('modalWatchlistBtn'),
     modalWatchlistText: document.getElementById('modalWatchlistText'),
 
+    // Account Hub Password Form
+    hubChangePasswordForm: document.getElementById('hubChangePasswordForm'),
+    hubCurrentPassword: document.getElementById('hubCurrentPassword'),
+    hubNewPassword: document.getElementById('hubNewPassword'),
+    hubChangePasswordBtn: document.getElementById('hubChangePasswordBtn'),
+
     // VIP & Admin Elements
     navAdminBtn: document.getElementById('navAdminBtn'),
     menuAdminBtn: document.getElementById('menuAdminBtn'),
@@ -349,19 +364,31 @@
     adminCloseBtn: document.getElementById('adminCloseBtn'),
     adminTabAnalyticsBtn: document.getElementById('adminTabAnalyticsBtn'),
     adminTabUsersBtn: document.getElementById('adminTabUsersBtn'),
+    adminTabActivityBtn: document.getElementById('adminTabActivityBtn'),
     adminTabAnalytics: document.getElementById('adminTabAnalytics'),
     adminTabUsers: document.getElementById('adminTabUsers'),
+    adminTabActivity: document.getElementById('adminTabActivity'),
     adminTotalVisits: document.getElementById('adminTotalVisits'),
     adminTodayUniques: document.getElementById('adminTodayUniques'),
     adminTodayVisits: document.getElementById('adminTodayVisits'),
+    adminTotalAccounts: document.getElementById('adminTotalAccounts'),
+    adminTotalProfilesSub: document.getElementById('adminTotalProfilesSub'),
     adminTotalVIP: document.getElementById('adminTotalVIP'),
     adminConversionRate: document.getElementById('adminConversionRate'),
     adminTotalStreams: document.getElementById('adminTotalStreams'),
+    adminTotalSaved: document.getElementById('adminTotalSaved'),
+    adminTotalSavedSub: document.getElementById('adminTotalSavedSub'),
     adminTrafficBars: document.getElementById('adminTrafficBars'),
     adminRecentStreamsList: document.getElementById('adminRecentStreamsList'),
     adminUserSearchInput: document.getElementById('adminUserSearchInput'),
     adminRefreshUsersBtn: document.getElementById('adminRefreshUsersBtn'),
     adminUsersTableBody: document.getElementById('adminUsersTableBody'),
+    adminAccountInspector: document.getElementById('adminAccountInspector'),
+    adminInspectorTitle: document.getElementById('adminInspectorTitle'),
+    adminInspectorCloseBtn: document.getElementById('adminInspectorCloseBtn'),
+    adminInspectorBody: document.getElementById('adminInspectorBody'),
+    adminPaymentsList: document.getElementById('adminPaymentsList'),
+    adminAllContinueList: document.getElementById('adminAllContinueList'),
 
     // Toast
     toast: document.getElementById('toast')
@@ -414,8 +441,12 @@
   async function checkAuthSession() {
     if (!state.authToken) {
       renderNavUserUI();
-      // First thing that pops up on launch: The Cinematic Starter Screen (Image 2)
-      showStarterScreen();
+      // Only show welcome screen once per visitor
+      if (localStorage.getItem('aurora_welcome_seen') !== 'true') {
+        showStarterScreen();
+      } else {
+        hideStarterScreen();
+      }
       return;
     }
 
@@ -468,7 +499,7 @@
       if (el.profileMenuAdmin) el.profileMenuAdmin.style.display = isAdmin ? 'flex' : 'none';
 
       // Dropdown user info
-      el.dropdownUserEmail.textContent = `${state.currentUser.email}`;
+      el.dropdownUserEmail.textContent = `${state.currentUser.email || state.currentUser.phone || ''}`;
 
       // Populate other profiles in dropdown for fast 1-click switching
       const otherProfiles = (state.currentUser.profiles || []).filter(p => p.id !== state.activeProfile.id);
@@ -520,13 +551,28 @@
   }
 
   // --- Starter Welcome Screen Controls (Image 2 Reference) ---
-  function showStarterScreen() {
-    if (el.starterScreen) el.starterScreen.style.display = 'flex';
+  function showStarterScreen(force = false) {
+    if (!force && (localStorage.getItem('aurora_welcome_seen') === 'true' || state.authToken)) {
+      hideStarterScreen();
+      return;
+    }
+    document.documentElement.classList.remove('hide-welcome-screen');
+    if (el.starterScreen) {
+      el.starterScreen.classList.remove('dismissed');
+      el.starterScreen.style.display = 'flex';
+    }
     document.body.style.overflow = 'hidden';
   }
 
   function hideStarterScreen() {
-    if (el.starterScreen) el.starterScreen.style.display = 'none';
+    try {
+      localStorage.setItem('aurora_welcome_seen', 'true');
+    } catch (_) {}
+    document.documentElement.classList.add('hide-welcome-screen');
+    if (el.starterScreen) {
+      el.starterScreen.classList.add('dismissed');
+      el.starterScreen.style.display = 'none';
+    }
     document.body.style.overflow = '';
   }
 
@@ -986,28 +1032,34 @@
   }
 
   // --- Account Hub & VIP Membership Modal ---
+  function isCurrentUserVIP() {
+    return Boolean(state.currentUser && (state.currentUser.isVIP || state.currentUser.plan === 'vip' || state.currentUser.role === 'admin'));
+  }
+
   function openAccountHubModal() {
     if (!state.currentUser) {
       openAuthModal('login');
       return;
     }
     el.hubUsername.textContent = state.currentUser.username;
-    el.hubEmail.textContent = state.currentUser.email;
+    el.hubEmail.textContent = state.currentUser.email || state.currentUser.phone || '—';
 
     const isAdmin = state.currentUser.role === 'admin';
-    const isVIP = state.currentUser.isVIP || state.currentUser.plan === 'vip' || isAdmin;
+    const isVIP = isCurrentUserVIP();
     if (el.hubVipBadge) {
       if (isAdmin) {
-        el.hubVipBadge.textContent = '⚡ Administrator';
+        el.hubVipBadge.textContent = '⚡ Administrator (VIP)';
         el.hubVipBadge.style.color = '#f59e0b';
       } else if (isVIP) {
-        el.hubVipBadge.textContent = '👑 VIP Member';
+        el.hubVipBadge.textContent = '👑 VIP Member (Zero Ads)';
         el.hubVipBadge.style.color = '#f59e0b';
       } else {
-        el.hubVipBadge.textContent = 'Free Account';
+        el.hubVipBadge.textContent = 'Free Account (With Ads)';
         el.hubVipBadge.style.color = 'var(--text-secondary)';
       }
     }
+
+    if (el.hubChangePasswordForm) el.hubChangePasswordForm.reset();
 
     // Render profiles list in hub
     el.hubProfilesList.innerHTML = '';
@@ -1016,6 +1068,7 @@
       const row = document.createElement('div');
       row.className = 'hub-profile-row';
       const isCurrent = state.activeProfile && state.activeProfile.id === p.id;
+      const cwCount = p.continueWatchingCount ?? p.historyCount ?? 0;
       row.innerHTML = `
         <div class="hub-profile-left">
           <div class="avatar-badge avatar-md ${escapeHTML(p.avatar)}">
@@ -1027,7 +1080,7 @@
               ${isCurrent ? ' <span style="background: rgba(229,9,20,0.2); color: #E50914; font-size: 0.68rem; font-weight: 800; padding: 1px 6px; border-radius: 3px;">ACTIVE</span>' : ''}
               ${p.isKids ? ' <span style="background: rgba(255,193,7,0.2); color: #FFC107; font-size: 0.68rem; font-weight: 800; padding: 1px 6px; border-radius: 3px;">KIDS</span>' : ''}
             </div>
-            <div class="hub-profile-meta">${p.watchlistCount || 0} saved titles • ${p.historyCount || 0} watched</div>
+            <div class="hub-profile-meta">${p.watchlistCount || 0} saved • ${cwCount} in Continue Watching</div>
           </div>
         </div>
         <div class="hub-profile-right">
@@ -1042,6 +1095,30 @@
     });
 
     el.accountHubModal.classList.add('active');
+  }
+
+  async function handleChangePassword(e) {
+    e.preventDefault();
+    if (!el.hubCurrentPassword || !el.hubNewPassword) return;
+    const currentPassword = el.hubCurrentPassword.value;
+    const newPassword = el.hubNewPassword.value;
+    if (!currentPassword || !newPassword || newPassword.length < 4) {
+      showToast('New password must be at least 4 characters');
+      return;
+    }
+    try {
+      if (el.hubChangePasswordBtn) el.hubChangePasswordBtn.disabled = true;
+      const res = await fetchAPI('/api/auth/change-password', {
+        method: 'POST',
+        body: { currentPassword, newPassword }
+      });
+      el.hubChangePasswordForm.reset();
+      showToast(res.message || 'Password updated successfully');
+    } catch (err) {
+      showToast(`Error: ${err.message}`);
+    } finally {
+      if (el.hubChangePasswordBtn) el.hubChangePasswordBtn.disabled = false;
+    }
   }
 
   function closeAccountHubModal() {
@@ -1082,19 +1159,9 @@
       });
 
       if (data.url) {
-        // Real Stripe Checkout redirect
         window.location.href = data.url;
-      } else if (data.isDemo) {
-        // Demo / test mode when keys are not configured yet
-        showToast('Activating VIP (Test Mode)...');
-        const verifyData = await fetchAPI('/api/stripe/verify-session?demo=true');
-        if (verifyData.success) {
-          state.currentUser = verifyData.user;
-          renderNavUserUI();
-          showProfileView();
-          closeVipModal();
-          showToast('🎉 Welcome to Aurora VIP! 4K Ad-Free streaming is active!');
-        }
+      } else {
+        showToast(data.error || 'Stripe checkout is not available right now.');
       }
     } catch (err) {
       console.error('Stripe Checkout Error:', err);
@@ -1102,8 +1169,8 @@
     }
   }
 
-  // --- Admin Command Center & Statistics ---
-  let adminUsersCache = [];
+  // --- Admin Command Center (See Everything in Supabase) ---
+  let adminDashboardCache = null;
 
   async function openAdminModal() {
     if (!state.currentUser || state.currentUser.role !== 'admin') {
@@ -1116,9 +1183,8 @@
       el.adminModal.setAttribute('aria-hidden', 'false');
     }
 
-    // Default to analytics tab
     switchAdminTab('analytics');
-    await loadAdminOverview();
+    await loadAdminDashboard();
   }
 
   function closeAdminModal() {
@@ -1129,43 +1195,48 @@
   }
 
   function switchAdminTab(tabName) {
-    if (!el.adminTabAnalytics || !el.adminTabUsers) return;
+    if (el.adminTabAnalytics) el.adminTabAnalytics.style.display = tabName === 'analytics' ? 'block' : 'none';
+    if (el.adminTabUsers) el.adminTabUsers.style.display = tabName === 'users' ? 'block' : 'none';
+    if (el.adminTabActivity) el.adminTabActivity.style.display = tabName === 'activity' ? 'block' : 'none';
 
-    if (tabName === 'analytics') {
-      el.adminTabAnalytics.style.display = 'block';
-      el.adminTabUsers.style.display = 'none';
-      if (el.adminTabAnalyticsBtn) el.adminTabAnalyticsBtn.classList.add('active');
-      if (el.adminTabUsersBtn) el.adminTabUsersBtn.classList.remove('active');
-      loadAdminOverview();
-    } else {
-      el.adminTabAnalytics.style.display = 'none';
-      el.adminTabUsers.style.display = 'block';
-      if (el.adminTabAnalyticsBtn) el.adminTabAnalyticsBtn.classList.remove('active');
-      if (el.adminTabUsersBtn) el.adminTabUsersBtn.classList.add('active');
-      loadAdminUsers();
+    el.adminTabAnalyticsBtn?.classList.toggle('active', tabName === 'analytics');
+    el.adminTabUsersBtn?.classList.toggle('active', tabName === 'users');
+    el.adminTabActivityBtn?.classList.toggle('active', tabName === 'activity');
+
+    if (!adminDashboardCache) {
+      loadAdminDashboard();
+    } else if (tabName === 'users') {
+      renderAdminUsersTable(el.adminUserSearchInput ? el.adminUserSearchInput.value : '');
+    } else if (tabName === 'activity') {
+      renderAdminPaymentsAndContinue(adminDashboardCache);
     }
   }
 
-  async function loadAdminOverview() {
+  async function loadAdminDashboard() {
     try {
-      const data = await fetchAPI('/api/admin/overview');
+      const data = await fetchAPI('/api/admin/dashboard');
       if (!data || !data.stats) return;
+      adminDashboardCache = data;
 
       const s = data.stats;
-      if (el.adminTotalVisits) el.adminTotalVisits.textContent = Number(s.totalVisits).toLocaleString();
-      if (el.adminTodayUniques) el.adminTodayUniques.textContent = Number(s.todayUniques).toLocaleString();
-      if (el.adminTodayVisits) el.adminTodayVisits.textContent = `${Number(s.todayVisits).toLocaleString()} page loads today`;
-      if (el.adminTotalVIP) el.adminTotalVIP.textContent = Number(s.totalVIP).toLocaleString();
-      if (el.adminConversionRate) el.adminConversionRate.textContent = `${s.conversionRate} of ${s.totalUsers} users`;
-      if (el.adminTotalStreams) el.adminTotalStreams.textContent = Number(s.totalStreams).toLocaleString();
+      if (el.adminTotalVisits) el.adminTotalVisits.textContent = Number(s.totalVisits || 0).toLocaleString();
+      if (el.adminTodayUniques) el.adminTodayUniques.textContent = Number(s.todayUniques || 0).toLocaleString();
+      if (el.adminTodayVisits) el.adminTodayVisits.textContent = `${Number(s.todayVisits || 0).toLocaleString()} page loads today`;
+      if (el.adminTotalAccounts) el.adminTotalAccounts.textContent = Number(s.totalUsers || 0).toLocaleString();
+      if (el.adminTotalProfilesSub) el.adminTotalProfilesSub.textContent = `${Number(s.totalProfiles || 0).toLocaleString()} total profiles`;
+      if (el.adminTotalVIP) el.adminTotalVIP.textContent = Number(s.totalVIP || 0).toLocaleString();
+      if (el.adminConversionRate) el.adminConversionRate.textContent = `${s.conversionRate} (${s.totalFree || 0} free)`;
+      if (el.adminTotalStreams) el.adminTotalStreams.textContent = Number(s.totalStreams || 0).toLocaleString();
+      if (el.adminTotalSaved) el.adminTotalSaved.textContent = Number((s.totalContinueWatching || 0) + (s.totalWatchlist || 0)).toLocaleString();
+      if (el.adminTotalSavedSub) el.adminTotalSavedSub.textContent = `${s.totalContinueWatching || 0} Continue Watching • ${s.totalWatchlist || 0} Watchlist`;
 
-      // Render 7-day traffic chart
       renderAdminTrafficChart(data.dailyHistory || {});
-
-      // Render recent streams feed
       renderAdminStreamsFeed(data.recentStreams || []);
+      renderAdminUsersTable(el.adminUserSearchInput ? el.adminUserSearchInput.value : '');
+      renderAdminPaymentsAndContinue(data);
     } catch (err) {
-      console.warn('Failed to load admin overview:', err.message);
+      console.warn('Failed to load admin dashboard:', err.message);
+      showToast(`Admin Error: ${err.message}`);
     }
   }
 
@@ -1173,16 +1244,15 @@
     if (!el.adminTrafficBars) return;
     el.adminTrafficBars.innerHTML = '';
 
-    // Generate last 7 days
     const days = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
       const dateStr = d.toISOString().slice(0, 10);
       const label = d.toLocaleDateString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric' });
-      const stats = dailyHistory[dateStr] || { visits: 0, uniques: [] };
-      const uniqueCount = (stats.uniques || []).length;
-      days.push({ dateStr, label, uniqueCount, visits: stats.visits });
+      const stats = dailyHistory[dateStr] || { visits: 0, uniques: 0 };
+      const uniqueCount = Array.isArray(stats.uniques) ? stats.uniques.length : Number(stats.uniques || 0);
+      days.push({ dateStr, label, uniqueCount, visits: Number(stats.visits || 0) });
     }
 
     const maxCount = Math.max(...days.map(d => d.uniqueCount), 5);
@@ -1208,20 +1278,22 @@
     el.adminRecentStreamsList.innerHTML = '';
 
     if (!streams.length) {
-      el.adminRecentStreamsList.innerHTML = '<div style="color: var(--text-muted); padding: 12px; font-size: 0.85rem;">No stream activity recorded yet today.</div>';
+      el.adminRecentStreamsList.innerHTML = '<div style="color: var(--text-muted); padding: 12px; font-size: 0.85rem;">No stream activity recorded yet.</div>';
       return;
     }
 
     streams.forEach(s => {
       const row = document.createElement('div');
       row.className = `admin-stream-row ${s.isVip ? 'is-vip' : ''}`;
-      const timeStr = new Date(s.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const timeStr = new Date(s.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const seTag = s.type === 'tv' && s.season ? ` (S${s.season}E${s.episode || 1})` : '';
 
       row.innerHTML = `
         <div class="admin-stream-left">
-          <span class="admin-stream-type">${escapeHTML(s.type || 'Movie')}</span>
-          <span class="admin-stream-title">${escapeHTML(s.title || 'Video Stream')}</span>
-          ${s.isVip ? '<span class="badge-plan-vip">VIP 4K</span>' : ''}
+          <span class="admin-stream-type">${escapeHTML((s.type || 'movie').toUpperCase())}</span>
+          <span class="admin-stream-title">${escapeHTML((s.title || 'Video Stream') + seTag)}</span>
+          <span style="font-size: 0.76rem; color: var(--text-secondary);">by <strong>${escapeHTML(s.profileName || s.accountName || 'User')}</strong> (${escapeHTML(s.accountContact || '—')})</span>
+          ${s.isVip ? '<span class="badge-plan-vip">VIP</span>' : '<span class="badge-plan-free">FREE</span>'}
         </div>
         <div class="admin-stream-time">${timeStr}</div>
       `;
@@ -1229,28 +1301,24 @@
     });
   }
 
-  async function loadAdminUsers() {
-    try {
-      const data = await fetchAPI('/api/admin/users');
-      adminUsersCache = data.users || [];
-      renderAdminUsersTable();
-    } catch (err) {
-      console.warn('Failed to load admin users:', err.message);
-    }
-  }
-
   function renderAdminUsersTable(filter = '') {
     if (!el.adminUsersTableBody) return;
     el.adminUsersTableBody.innerHTML = '';
 
+    const accounts = (adminDashboardCache && adminDashboardCache.accounts) || [];
     const q = (filter || '').trim().toLowerCase();
-    const filtered = adminUsersCache.filter(u => {
+    const filtered = accounts.filter(u => {
       if (!q) return true;
-      return (u.username || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q) || (u.id || '').includes(q);
+      const profileMatch = (u.profiles || []).some(p => (p.name || '').toLowerCase().includes(q));
+      return (u.username || '').toLowerCase().includes(q) ||
+        (u.email || '').toLowerCase().includes(q) ||
+        (u.phone || '').toLowerCase().includes(q) ||
+        (u.id || '').toLowerCase().includes(q) ||
+        profileMatch;
     });
 
     if (!filtered.length) {
-      el.adminUsersTableBody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 24px;">No user accounts match your search.</td></tr>`;
+      el.adminUsersTableBody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 24px;">No accounts match your search.</td></tr>`;
       return;
     }
 
@@ -1258,6 +1326,8 @@
       const tr = document.createElement('tr');
       const isVIP = u.plan === 'vip' || u.isVIP;
       const isAdmin = u.role === 'admin';
+      const contact = [u.email, u.phone].filter(Boolean).join(' • ') || '—';
+      const totalShows = (u.profiles || []).reduce((acc, p) => acc + ((p.continueWatching || []).length), 0);
 
       tr.innerHTML = `
         <td>
@@ -1265,50 +1335,66 @@
             <div class="user-cell-avatar">${escapeHTML((u.username || 'U')[0].toUpperCase())}</div>
             <div>
               <strong>${escapeHTML(u.username || 'User')}</strong>
-              <div style="font-size: 0.72rem; color: var(--text-muted);">${escapeHTML(u.id)}</div>
+              <div style="font-size: 0.7rem; color: var(--text-muted);">${new Date(u.createdAt).toLocaleDateString()}</div>
             </div>
           </div>
         </td>
-        <td>${escapeHTML(u.email)}</td>
+        <td>${escapeHTML(contact)}</td>
         <td>
           <span class="${isAdmin ? 'badge-role-admin' : 'badge-role-user'}">${isAdmin ? '⚡ ADMIN' : 'USER'}</span>
         </td>
         <td>
-          <span class="${isVIP ? 'badge-plan-vip' : 'badge-plan-free'}">${isVIP ? '👑 VIP MEMBER' : 'FREE'}</span>
+          <span class="${isVIP ? 'badge-plan-vip' : 'badge-plan-free'}">${isVIP ? '👑 VIP' : 'FREE (ADS)'}</span>
         </td>
-        <td>${u.profilesCount || 1}</td>
+        <td>
+          <button class="btn-admin-action" data-action="inspect-user">
+            👁 ${u.profilesCount || 0} profile${u.profilesCount === 1 ? '' : 's'} (${totalShows} shows)
+          </button>
+        </td>
         <td>
           <div class="admin-actions-cell">
-            <button class="btn-admin-action ${isVIP ? 'btn-revoke-vip' : 'btn-grant-vip'}" data-action="toggle-vip" data-user="${escapeHTML(u.id)}" data-plan="${isVIP ? 'free' : 'vip'}">
-              ${isVIP ? 'Revoke VIP' : '⭐ Grant VIP'}
-            </button>
-            <button class="btn-admin-action" data-action="toggle-admin" data-user="${escapeHTML(u.id)}" data-role="${isAdmin ? 'user' : 'admin'}">
-              ${isAdmin ? 'Demote' : 'Make Admin'}
-            </button>
-            ${!isAdmin ? `<button class="btn-admin-action" style="color: #ef4444;" data-action="delete-user" data-user="${escapeHTML(u.id)}" data-name="${escapeHTML(u.username)}">🗑️</button>` : ''}
+            ${!isAdmin ? `
+              <button class="btn-admin-action ${isVIP ? 'btn-revoke-vip' : 'btn-grant-vip'}" data-action="toggle-vip" data-user="${escapeHTML(u.id)}" data-plan="${isVIP ? 'free' : 'vip'}">
+                ${isVIP ? 'Revoke VIP' : '⭐ Grant VIP'}
+              </button>
+              <button class="btn-admin-action" data-action="reset-pw" data-user="${escapeHTML(u.id)}" data-name="${escapeHTML(u.username)}">🔑 Reset PW</button>
+              <button class="btn-admin-action" style="color: #ef4444;" data-action="delete-user" data-user="${escapeHTML(u.id)}" data-name="${escapeHTML(u.username)}">🗑️</button>
+            ` : '<span style="font-size: 0.75rem; color: #f59e0b;">Primary Admin</span>'}
           </div>
         </td>
       `;
 
-      // Event listeners for row buttons
-      tr.querySelector('[data-action="toggle-vip"]').addEventListener('click', async (e) => {
-        const uid = e.currentTarget.dataset.user;
-        const newPlan = e.currentTarget.dataset.plan;
-        await setAdminUserTier(uid, newPlan);
+      tr.querySelector('[data-action="inspect-user"]').addEventListener('click', () => {
+        openAdminAccountInspector(u);
       });
 
-      tr.querySelector('[data-action="toggle-admin"]').addEventListener('click', async (e) => {
-        const uid = e.currentTarget.dataset.user;
-        const newRole = e.currentTarget.dataset.role;
-        await setAdminUserRole(uid, newRole);
-      });
+      const vipBtn = tr.querySelector('[data-action="toggle-vip"]');
+      if (vipBtn) {
+        vipBtn.addEventListener('click', async (e) => {
+          await setAdminUserTier(e.currentTarget.dataset.user, e.currentTarget.dataset.plan);
+        });
+      }
+
+      const pwBtn = tr.querySelector('[data-action="reset-pw"]');
+      if (pwBtn) {
+        pwBtn.addEventListener('click', async (e) => {
+          const uid = e.currentTarget.dataset.user;
+          const uname = e.currentTarget.dataset.name;
+          const newPassword = prompt(`Enter a new password for "${uname}" (minimum 4 characters):`);
+          if (newPassword && newPassword.length >= 4) {
+            await resetAdminUserPassword(uid, newPassword);
+          } else if (newPassword !== null) {
+            showToast('Password must be at least 4 characters');
+          }
+        });
+      }
 
       const delBtn = tr.querySelector('[data-action="delete-user"]');
       if (delBtn) {
         delBtn.addEventListener('click', async (e) => {
           const uid = e.currentTarget.dataset.user;
           const uname = e.currentTarget.dataset.name;
-          if (confirm(`Are you sure you want to permanently delete account "${uname}"?`)) {
+          if (confirm(`Permanently delete account "${uname}" and all of its profiles?`)) {
             await deleteAdminUser(uid);
           }
         });
@@ -1318,6 +1404,106 @@
     });
   }
 
+  function openAdminAccountInspector(account) {
+    if (!el.adminAccountInspector || !el.adminInspectorBody) return;
+    const contact = [account.email, account.phone].filter(Boolean).join(' • ') || '—';
+    if (el.adminInspectorTitle) {
+      el.adminInspectorTitle.textContent = `${account.username} (${contact}) — Profiles & Saved Shows`;
+    }
+
+    const profiles = account.profiles || [];
+    if (!profiles.length) {
+      el.adminInspectorBody.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem;">No profiles found.</p>';
+    } else {
+      el.adminInspectorBody.innerHTML = `
+        <div class="admin-inspector-profiles">
+          ${profiles.map(p => {
+            const cw = p.continueWatching || [];
+            const wl = p.watchlist || [];
+            return `
+              <div class="admin-profile-card">
+                <h5>
+                  <span>${escapeHTML(p.name)} ${p.isKids ? '<span style="color:#fbbf24;font-size:0.7rem;">[KIDS]</span>' : ''}</span>
+                  <span style="font-size:0.72rem; color: var(--text-muted);">${cw.length} watching • ${wl.length} saved</span>
+                </h5>
+                <div style="font-size: 0.76rem; color: #f59e0b; font-weight: 700; margin-top: 6px;">Continue Watching:</div>
+                ${cw.length ? `<ul class="admin-profile-shows-list">${cw.slice(0, 8).map(s => `<li>🎬 ${escapeHTML(s.title || s.name)} ${s.media_type === 'tv' ? `(S${s.season || 1}E${s.episode || 1})` : '(Movie)'}</li>`).join('')}</ul>` : '<div style="font-size: 0.76rem; color: var(--text-muted);">No shows watched yet</div>'}
+                <div style="font-size: 0.76rem; color: #38bdf8; font-weight: 700; margin-top: 10px;">Watchlist:</div>
+                ${wl.length ? `<ul class="admin-profile-shows-list">${wl.slice(0, 6).map(s => `<li>📌 ${escapeHTML(s.title || s.name)}</li>`).join('')}</ul>` : '<div style="font-size: 0.76rem; color: var(--text-muted);">Empty watchlist</div>'}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+    el.adminAccountInspector.style.display = 'block';
+    el.adminAccountInspector.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function renderAdminPaymentsAndContinue(data) {
+    if (el.adminPaymentsList) {
+      const payments = data.recentPayments || [];
+      if (!payments.length) {
+        el.adminPaymentsList.innerHTML = '<div style="color: var(--text-muted); padding: 12px; font-size: 0.85rem;">No VIP payments or grants recorded yet.</div>';
+      } else {
+        el.adminPaymentsList.innerHTML = payments.map(pe => {
+          const amt = pe.amountCents > 0 ? `$${(pe.amountCents / 100).toFixed(2)} ${pe.currency}` : 'Manual';
+          const timeStr = new Date(pe.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+          return `
+            <div class="admin-stream-row is-vip">
+              <div class="admin-stream-left">
+                <span class="badge-plan-vip">${escapeHTML(pe.eventType)}</span>
+                <span class="admin-stream-title">${escapeHTML(pe.accountName)} (${escapeHTML(pe.accountContact)})</span>
+                <span style="font-size: 0.78rem; color: var(--text-secondary);">${escapeHTML(pe.note || '')} — <strong>${escapeHTML(amt)}</strong></span>
+              </div>
+              <div class="admin-stream-time">${timeStr}</div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    if (el.adminAllContinueList) {
+      const rows = [];
+      (data.accounts || []).forEach(acc => {
+        (acc.profiles || []).forEach(prof => {
+          (prof.continueWatching || []).forEach(item => {
+            rows.push({
+              accountName: acc.username,
+              contact: acc.email || acc.phone || '—',
+              profileName: prof.name,
+              title: item.title || item.name,
+              mediaType: item.media_type,
+              season: item.season,
+              episode: item.episode,
+              watchedAt: item.watchedAt || 0
+            });
+          });
+        });
+      });
+      rows.sort((a, b) => b.watchedAt - a.watchedAt);
+
+      if (!rows.length) {
+        el.adminAllContinueList.innerHTML = '<div style="color: var(--text-muted); padding: 12px; font-size: 0.85rem;">No Continue Watching items across any profile yet.</div>';
+      } else {
+        el.adminAllContinueList.innerHTML = rows.slice(0, 40).map(r => {
+          const se = r.mediaType === 'tv' ? `S${r.season || 1}E${r.episode || 1}` : 'Movie';
+          const timeStr = r.watchedAt ? new Date(r.watchedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+          return `
+            <div class="admin-stream-row">
+              <div class="admin-stream-left">
+                <span class="admin-stream-type">${escapeHTML(se)}</span>
+                <span class="admin-stream-title">${escapeHTML(r.title)}</span>
+                <span style="font-size: 0.76rem; color: var(--text-secondary);">Profile: <strong>${escapeHTML(r.profileName)}</strong> (${escapeHTML(r.contact)})</span>
+              </div>
+              <div class="admin-stream-time">${timeStr}</div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+  }
+
   async function setAdminUserTier(userId, plan) {
     try {
       const res = await fetchAPI('/api/admin/users/tier', {
@@ -1325,31 +1511,19 @@
         body: { userId, plan }
       });
       showToast(res.message || 'Plan updated successfully');
-      await loadAdminUsers();
-      if (state.currentUser && state.currentUser.id === userId) {
-        state.currentUser.plan = plan;
-        state.currentUser.isVIP = plan === 'vip';
-        renderNavUserUI();
-        showProfileView();
-      }
+      await loadAdminDashboard();
     } catch (err) {
       showToast(`Error: ${err.message}`);
     }
   }
 
-  async function setAdminUserRole(userId, role) {
+  async function resetAdminUserPassword(userId, newPassword) {
     try {
-      const res = await fetchAPI('/api/admin/users/role', {
+      const res = await fetchAPI('/api/admin/users/reset-password', {
         method: 'POST',
-        body: { userId, role }
+        body: { userId, newPassword }
       });
-      showToast(res.message || 'Role updated successfully');
-      await loadAdminUsers();
-      if (state.currentUser && state.currentUser.id === userId) {
-        state.currentUser.role = role;
-        renderNavUserUI();
-        showProfileView();
-      }
+      showToast(res.message || 'Password reset');
     } catch (err) {
       showToast(`Error: ${err.message}`);
     }
@@ -1359,13 +1533,14 @@
     try {
       const res = await fetchAPI(`/api/admin/users/${userId}`, { method: 'DELETE' });
       showToast(res.message || 'Account removed');
-      await loadAdminUsers();
+      if (el.adminAccountInspector) el.adminAccountInspector.style.display = 'none';
+      await loadAdminDashboard();
     } catch (err) {
       showToast(`Error: ${err.message}`);
     }
   }
 
-  // --- Auth Modal (Login / Register) ---
+  // --- Auth Modal (First field: Email or Telephone; Second field: Password) ---
   function openAuthModal(mode = 'login') {
     state.authMode = mode;
     setAuthModalMode(mode);
@@ -1374,7 +1549,7 @@
     el.authForm.reset();
     el.authModal.classList.add('active');
     setTimeout(() => {
-      (mode === 'register' ? el.authUsername : el.authEmail).focus();
+      el.authEmail?.focus();
     }, 100);
   }
 
@@ -1383,27 +1558,31 @@
   }
 
   function setAuthModalMode(mode) {
-    state.authMode = mode;
+    state.authMode = mode === 'register' ? 'register' : 'login';
     if (el.authErrorMsg) {
       el.authErrorMsg.style.display = 'none';
       el.authErrorMsg.textContent = '';
     }
-    if (mode === 'register') {
+    if (state.authMode === 'register') {
       el.tabSignIn?.classList.remove('active');
       el.tabSignUp?.classList.add('active');
       if (el.usernameGroup) el.usernameGroup.style.display = 'flex';
-      if (el.authEmailLabel) el.authEmailLabel.textContent = 'Email Address';
-      if (el.authEmail) el.authEmail.placeholder = 'name@example.com';
-      if (el.authSubmitBtn) el.authSubmitBtn.textContent = 'Create Account';
+      if (el.authEmailLabel) el.authEmailLabel.textContent = 'Email or Telephone';
+      if (el.authEmail) el.authEmail.placeholder = 'name@example.com or +359 888 123 456';
+      if (el.authPasswordLabel) el.authPasswordLabel.textContent = 'Password';
+      if (el.authPassword) el.authPassword.placeholder = 'Create a password (min 4 chars)';
+      if (el.authSubmitBtn) el.authSubmitBtn.textContent = 'Create Free Account';
       if (el.authToggleHint) el.authToggleHint.textContent = 'Already have an account?';
       if (el.authSwitchLink) el.authSwitchLink.textContent = 'Sign In';
-      setTimeout(() => el.authUsername?.focus(), 50);
+      setTimeout(() => el.authEmail?.focus(), 50);
     } else {
       el.tabSignIn?.classList.add('active');
       el.tabSignUp?.classList.remove('active');
       if (el.usernameGroup) el.usernameGroup.style.display = 'none';
-      if (el.authEmailLabel) el.authEmailLabel.textContent = 'Email or Username';
-      if (el.authEmail) el.authEmail.placeholder = 'Enter email or username';
+      if (el.authEmailLabel) el.authEmailLabel.textContent = 'Email or Telephone';
+      if (el.authEmail) el.authEmail.placeholder = 'name@example.com or +359 888 123 456';
+      if (el.authPasswordLabel) el.authPasswordLabel.textContent = 'Password';
+      if (el.authPassword) el.authPassword.placeholder = 'Enter your password';
       if (el.authSubmitBtn) el.authSubmitBtn.textContent = 'Sign In';
       if (el.authToggleHint) el.authToggleHint.textContent = 'New to Aurora?';
       if (el.authSwitchLink) el.authSwitchLink.textContent = 'Sign up now';
@@ -1417,22 +1596,20 @@
     el.authSubmitBtn.disabled = true;
 
     try {
-      // Determine mode directly and unambiguously from UI state
-      const isRegister = el.tabSignUp && el.tabSignUp.classList.contains('active') && 
-                         el.usernameGroup && el.usernameGroup.style.display !== 'none';
+      const isRegister = el.tabSignUp && el.tabSignUp.classList.contains('active');
+      const identifier = (el.authEmail.value || '').trim();
+      const password = el.authPassword.value || '';
+
+      if (!identifier || !password) {
+        throw new Error('Please enter your email or telephone and password.');
+      }
 
       if (isRegister) {
-        const username = el.authUsername.value.trim();
-        const email = el.authEmail.value.trim();
-        const password = el.authPassword.value;
-
-        if (!username) {
-          throw new Error('Please enter a username.');
-        }
+        const profileName = el.authUsername ? el.authUsername.value.trim() : '';
 
         const data = await fetchAPI('/api/auth/register', {
           method: 'POST',
-          body: { username, email, password }
+          body: { identifier, password, profileName }
         });
 
         state.authToken = data.token;
@@ -1442,19 +1619,12 @@
 
         hideStarterScreen();
         closeAuthModal();
-        showToast(`Welcome to Aurora, ${data.user.username}!`);
+        showToast(`Welcome to Aurora, ${data.user.username}! (Free Account)`);
         openProfilesScreen();
       } else {
-        const emailOrUsername = el.authEmail.value.trim();
-        const password = el.authPassword.value;
-
-        if (!emailOrUsername || !password) {
-          throw new Error('Please enter both your email/username and password.');
-        }
-
         const data = await fetchAPI('/api/auth/login', {
           method: 'POST',
-          body: { emailOrUsername, password }
+          body: { identifier, password }
         });
 
         state.authToken = data.token;
@@ -1490,7 +1660,7 @@
     hideProfileView();
     if (notify) {
       showToast('Signed out of Aurora');
-      showStarterScreen();
+      openAuthModal('login');
     }
   }
 
@@ -1499,24 +1669,30 @@
     el.userProfileMenu.classList.remove('open');
   }
 
-  // --- Continue Watching Section ---
+  // --- Continue Watching Section (Always persisted per profile in Supabase) ---
   function renderContinueWatching() {
     if (!el.continueWatchingSection) return;
     const history = state.profileHistory || [];
 
-    if (history.length === 0 || state.activeTab !== 'trending') {
+    if (history.length === 0 || state.activeTab === 'watchlist' || state.activeTab === 'search') {
       el.continueWatchingSection.style.display = 'none';
       return;
     }
 
     el.continueWatchingSection.style.display = 'block';
-    el.continueWatchingGrid.innerHTML = history.slice(0, 4).map(item => {
+    const subtitleEl = el.continueWatchingSection.querySelector('.section-subtitle');
+    if (subtitleEl && state.activeProfile) {
+      subtitleEl.textContent = `Saved for ${state.activeProfile.name} • Pick up right where you left off`;
+    }
+
+    el.continueWatchingGrid.innerHTML = history.slice(0, 12).map(item => {
       const title = item.title || item.name || 'Untitled';
-      const backdrop = item.backdrop_path ? `${TMDB_IMAGE_BASE}${item.backdrop_path}` : (item.poster_path ? `${TMDB_IMAGE_BASE}${item.poster_path}` : '');
+      const backdrop = item.backdrop_path ? `${TMDB_IMAGE_BASE}${item.backdrop_path}` : (item.poster_path ? `${TMDB_IMAGE_BASE}${item.poster_path}` : NO_POSTER_SVG);
       const subtitle = item.media_type === 'tv' ? `Season ${item.season || 1} • Episode ${item.episode || 1}` : 'Feature Film';
 
       return `
-        <div class="continue-card" data-id="${item.id}" data-type="${item.media_type || 'movie'}" data-season="${item.season || 1}" data-episode="${item.episode || 1}">
+        <div class="continue-card" data-id="${escapeHTML(String(item.id))}" data-type="${escapeHTML(item.media_type || 'movie')}" data-season="${item.season || 1}" data-episode="${item.episode || 1}">
+          <button type="button" class="continue-remove-btn" title="Remove from Continue Watching">&times;</button>
           <div class="continue-backdrop-wrap">
             <img class="continue-backdrop" src="${backdrop}" alt="${escapeHTML(title)}" loading="lazy">
             <div class="card-overlay">
@@ -1537,11 +1713,33 @@
     }).join('');
 
     el.continueWatchingGrid.querySelectorAll('.continue-card').forEach((card, idx) => {
+      const item = history[idx];
+      const rmBtn = card.querySelector('.continue-remove-btn');
+      if (rmBtn) {
+        rmBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeContinueWatchingItem(item);
+        });
+      }
       card.addEventListener('click', () => {
-        const item = history[idx];
         openPlayerModal(item, item.season || 1, item.episode || 1);
       });
     });
+  }
+
+  async function removeContinueWatchingItem(item) {
+    if (!state.authToken || !state.activeProfile || !item) return;
+    try {
+      const typeParam = item.media_type ? `?type=${encodeURIComponent(item.media_type)}` : '';
+      const data = await fetchAPI(`/api/profiles/${state.activeProfile.id}/history/${encodeURIComponent(item.id)}${typeParam}`, {
+        method: 'DELETE'
+      });
+      state.profileHistory = data.history || [];
+      renderContinueWatching();
+      showToast(`Removed "${item.title || item.name}" from Continue Watching`);
+    } catch (err) {
+      showToast('Could not remove item');
+    }
   }
 
   // --- Watchlist Persistence & Syncing ---
@@ -2086,60 +2284,132 @@
     }
   }
 
+  let preRollAdTimer = null;
+
+  function stopPreRollAd() {
+    if (preRollAdTimer) {
+      clearInterval(preRollAdTimer);
+      preRollAdTimer = null;
+    }
+    if (el.playerAdOverlay) el.playerAdOverlay.style.display = 'none';
+  }
+
+  function applyPlayerVipModeUI(isVip) {
+    state.player.isAdShieldActive = isVip;
+    if (el.playerAdBanner) {
+      el.playerAdBanner.style.display = isVip ? 'none' : 'flex';
+    }
+    if (el.modalAdShieldBtn) {
+      if (isVip) {
+        el.modalAdShieldBtn.className = 'ad-shield-pill active';
+        el.modalAdShieldBtn.innerHTML = '<span class="shield-dot"></span><span>👑 VIP: Zero Ads</span>';
+        el.modalAdShieldBtn.title = 'VIP Active: Zero pre-roll ads & popup shield enabled';
+      } else {
+        el.modalAdShieldBtn.className = 'ad-shield-pill shield-off';
+        el.modalAdShieldBtn.innerHTML = '<span class="shield-dot"></span><span>🔒 Ad-Free (VIP)</span>';
+        el.modalAdShieldBtn.title = 'Upgrade to VIP to remove all ads on the player';
+      }
+    }
+  }
+
   async function resolveAndPlayStream() {
-    const { id, type, season, episode } = state.player;
+    const { id, type, season, episode, media } = state.player;
+    stopPreRollAd();
+    el.videoIframe.src = '';
     el.playerLoader.classList.remove('hidden');
+
+    const profileParam = state.activeProfile ? `&profileId=${encodeURIComponent(state.activeProfile.id)}` : '';
+    const titleParam = media ? `&title=${encodeURIComponent(media.title || media.name || '')}` : '';
 
     let streamEndpoint = '';
     if (type === 'tv') {
-      streamEndpoint = `/api/stream/tv/${id}/${season}/${episode}`;
+      streamEndpoint = `/api/stream/tv/${id}/${season}/${episode}?${profileParam.slice(1)}${titleParam}`;
       el.modalMetaTag.textContent = `TV Series • S${season} E${episode}`;
     } else {
-      streamEndpoint = `/api/stream/movie/${id}`;
+      streamEndpoint = `/api/stream/movie/${id}?${profileParam.slice(1)}${titleParam}`;
       el.modalMetaTag.textContent = '1080p Full HD';
     }
 
+    let isVip = isCurrentUserVIP();
     try {
       const data = await fetchAPI(streamEndpoint);
       if (data && data.servers && data.servers.length) {
         state.player.streamSources = data.servers;
+        isVip = Boolean(data.isVip);
       } else {
         throw new Error('No stream servers returned');
       }
     } catch (err) {
       if (err.status === 401 || (err.message && err.message.includes('Account required'))) {
         closePlayerModal();
-        openAuthModal('register');
+        openAuthModal('login');
         showToast('🔒 Please sign in or create an account to watch.');
         return;
       }
       console.warn('Backend stream API fallback:', err.message);
-      // Instant client-side fallback to top embed providers
       if (type === 'tv') {
         state.player.streamSources = [
-          { name: 'VidLink (Ad-Free HD)', url: `https://vidlink.pro/tv/${id}/${season}/${episode}`, speed: 'Fast' },
+          { name: 'VidLink (Standard HD)', url: `https://vidlink.pro/tv/${id}/${season}/${episode}`, speed: 'Standard' },
           { name: 'VidSrc (Fast)', url: `https://vidsrc.to/embed/tv/${id}/${season}/${episode}`, speed: 'Fast' },
           { name: 'Embed.su', url: `https://embed.su/embed/tv/${id}/${season}/${episode}`, speed: 'Ultra' },
           { name: 'VidSrc.xyz', url: `https://vidsrc.xyz/embed/tv/${id}/${season}/${episode}`, speed: 'Standard' },
-          { name: 'SuperEmbed', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&s=${season}&e=${episode}`, speed: 'Fast' },
-          { name: '2Embed', url: `https://www.2embed.cc/embedtv/${id}&s=${season}&e=${episode}`, speed: 'Standard' },
-          { name: 'AutoEmbed', url: `https://player.autoembed.cc/embed/tv/${id}/${season}/${episode}`, speed: 'Fast' }
+          { name: 'SuperEmbed', url: `https://multiembed.mov/?video_id=${id}&tmdb=1&s=${season}&e=${episode}`, speed: 'Fast' }
         ];
       } else {
         state.player.streamSources = [
-          { name: 'VidLink (Ad-Free HD)', url: `https://vidlink.pro/movie/${id}`, speed: 'Fast' },
+          { name: 'VidLink (Standard HD)', url: `https://vidlink.pro/movie/${id}`, speed: 'Standard' },
           { name: 'VidSrc (Fast)', url: `https://vidsrc.to/embed/movie/${id}`, speed: 'Fast' },
           { name: 'Embed.su', url: `https://embed.su/embed/movie/${id}`, speed: 'Ultra' },
           { name: 'VidSrc.xyz', url: `https://vidsrc.xyz/embed/movie/${id}`, speed: 'Standard' },
-          { name: 'SuperEmbed', url: `https://multiembed.mov/?video_id=${id}&tmdb=1`, speed: 'Fast' },
-          { name: '2Embed', url: `https://www.2embed.cc/embed/${id}`, speed: 'Standard' },
-          { name: 'AutoEmbed', url: `https://player.autoembed.cc/embed/movie/${id}`, speed: 'Fast' }
+          { name: 'SuperEmbed', url: `https://multiembed.mov/?video_id=${id}&tmdb=1`, speed: 'Fast' }
         ];
       }
     }
 
+    applyPlayerVipModeUI(isVip);
     renderServerPills();
-    playCurrentServer();
+
+    if (isVip) {
+      // Paid VIP & Admin: Zero ads, instant playback
+      playCurrentServer();
+    } else {
+      // Free account: Play 12-second pre-roll advertisement before video starts
+      runPreRollAdThenPlay();
+    }
+  }
+
+  function runPreRollAdThenPlay() {
+    stopPreRollAd();
+    if (!el.playerAdOverlay) {
+      playCurrentServer();
+      return;
+    }
+
+    const totalSec = 12;
+    let remaining = totalSec;
+
+    el.playerLoader.classList.add('hidden');
+    el.playerAdOverlay.style.display = 'flex';
+    if (el.playerAdTimer) el.playerAdTimer.textContent = `Video starts in ${remaining}s`;
+    if (el.playerAdProgressFill) el.playerAdProgressFill.style.width = '0%';
+    if (el.playerAdSkipBtn) {
+      el.playerAdSkipBtn.disabled = true;
+      el.playerAdSkipBtn.textContent = `Wait ${remaining}s...`;
+    }
+
+    preRollAdTimer = setInterval(() => {
+      remaining -= 1;
+      const elapsedPct = Math.min(100, Math.round(((totalSec - remaining) / totalSec) * 100));
+      if (el.playerAdProgressFill) el.playerAdProgressFill.style.width = `${elapsedPct}%`;
+
+      if (remaining > 0) {
+        if (el.playerAdTimer) el.playerAdTimer.textContent = `Video starts in ${remaining}s`;
+        if (el.playerAdSkipBtn) el.playerAdSkipBtn.textContent = `Wait ${remaining}s...`;
+      } else {
+        stopPreRollAd();
+        playCurrentServer();
+      }
+    }, 1000);
   }
 
   function renderServerPills() {
@@ -2155,8 +2425,12 @@
         if (state.player.serverIndex === idx) return;
         state.player.serverIndex = idx;
         renderServerPills();
-        playCurrentServer();
-        showToast(`Switched to Server: ${server.name}`);
+        if (el.playerAdOverlay && el.playerAdOverlay.style.display === 'flex') {
+          showToast(`Server queued: ${server.name} (starts after ad)`);
+        } else {
+          playCurrentServer();
+          showToast(`Switched to Server: ${server.name}`);
+        }
       });
       el.serverPills.appendChild(pill);
     });
@@ -2184,18 +2458,14 @@
   }
 
   function updateAdShieldUI() {
-    if (!el.modalAdShieldBtn) return;
-    if (state.player.isAdShieldActive) {
-      el.modalAdShieldBtn.className = 'ad-shield-pill active';
-      el.modalAdShieldBtn.innerHTML = '<span class="shield-dot"></span><span>Ad Shield: ON</span>';
-      el.modalAdShieldBtn.title = 'Anti-Popup Ad Shield: ON (Blocks popups & screen-click tabs)';
-      showToast('🛡️ Ad Shield ON: Popups blocked');
-    } else {
-      el.modalAdShieldBtn.className = 'ad-shield-pill shield-off';
-      el.modalAdShieldBtn.innerHTML = '<span class="shield-dot"></span><span>Ad Shield: OFF</span>';
-      el.modalAdShieldBtn.title = 'Ad Shield: OFF (Popups allowed - click to re-enable)';
-      showToast('⚠️ Ad Shield OFF: Popups unblocked');
+    if (!isCurrentUserVIP()) {
+      closePlayerModal();
+      openVipModal();
+      showToast('👑 Upgrade to Aurora VIP to remove all ads!');
+      return;
     }
+    applyPlayerVipModeUI(true);
+    showToast('👑 VIP Active: Zero Ads & Popup Protection ON');
   }
 
   async function fetchMediaExtendedDetails(type, id) {
@@ -2323,6 +2593,7 @@
         chip.addEventListener('click', () => {
           state.player.episode = i;
           resolveAndPlayStream();
+          recordWatchHistory(state.player.media, state.player.season, state.player.episode);
         });
         el.episodesChipsGrid.appendChild(chip);
       }
@@ -2330,6 +2601,7 @@
   }
 
   function closePlayerModal() {
+    stopPreRollAd();
     el.playerModal.classList.remove('active');
     el.playerModal.setAttribute('aria-hidden', 'true');
     el.videoIframe.src = '';
@@ -2606,10 +2878,20 @@
       if (e) e.preventDefault();
       setAuthModalMode('register');
     });
+    if (el.authForgotBtn) {
+      el.authForgotBtn.addEventListener('click', (e) => {
+        if (e) e.preventDefault();
+        setAuthModalMode('reset');
+      });
+    }
     el.authSwitchLink.addEventListener('click', (e) => {
       if (e) e.preventDefault();
-      const currentIsRegister = el.tabSignUp && el.tabSignUp.classList.contains('active');
-      setAuthModalMode(currentIsRegister ? 'login' : 'register');
+      if (state.authMode === 'reset') {
+        setAuthModalMode('login');
+      } else {
+        const currentIsRegister = el.tabSignUp && el.tabSignUp.classList.contains('active');
+        setAuthModalMode(currentIsRegister ? 'login' : 'register');
+      }
     });
 
     el.authForm.addEventListener('submit', handleAuthSubmit);
@@ -2799,6 +3081,11 @@
       el.profileMenuAdmin.addEventListener('click', openAdminModal);
     }
 
+    // Account Hub Change Password Form
+    if (el.hubChangePasswordForm) {
+      el.hubChangePasswordForm.addEventListener('submit', handleChangePassword);
+    }
+
     // VIP Modal Listeners
     if (el.vipCloseBtn) el.vipCloseBtn.addEventListener('click', closeVipModal);
     if (el.vipStripeCheckoutBtn) el.vipStripeCheckoutBtn.addEventListener('click', handleStripeCheckout);
@@ -2820,8 +3107,14 @@
     }
     if (el.adminTabAnalyticsBtn) el.adminTabAnalyticsBtn.addEventListener('click', () => switchAdminTab('analytics'));
     if (el.adminTabUsersBtn) el.adminTabUsersBtn.addEventListener('click', () => switchAdminTab('users'));
-    if (el.adminRefreshUsersBtn) el.adminRefreshUsersBtn.addEventListener('click', loadAdminUsers);
+    if (el.adminTabActivityBtn) el.adminTabActivityBtn.addEventListener('click', () => switchAdminTab('activity'));
+    if (el.adminRefreshUsersBtn) el.adminRefreshUsersBtn.addEventListener('click', loadAdminDashboard);
     if (el.adminUserSearchInput) el.adminUserSearchInput.addEventListener('input', (e) => renderAdminUsersTable(e.target.value));
+    if (el.adminInspectorCloseBtn) {
+      el.adminInspectorCloseBtn.addEventListener('click', () => {
+        if (el.adminAccountInspector) el.adminAccountInspector.style.display = 'none';
+      });
+    }
 
     if (el.profileMenuAccount) {
       el.profileMenuAccount.addEventListener('click', () => {
@@ -2835,11 +3128,22 @@
       });
     }
 
-    // Player Modal Controls
+    // Player Modal Controls & Free-tier Ad Upgrade CTAs
     if (el.modalAdShieldBtn) {
       el.modalAdShieldBtn.addEventListener('click', () => {
-        state.player.isAdShieldActive = !state.player.isAdShieldActive;
         updateAdShieldUI();
+      });
+    }
+    if (el.playerAdUpgradeBtn) {
+      el.playerAdUpgradeBtn.addEventListener('click', () => {
+        closePlayerModal();
+        openVipModal();
+      });
+    }
+    if (el.playerBannerUpgradeBtn) {
+      el.playerBannerUpgradeBtn.addEventListener('click', () => {
+        closePlayerModal();
+        openVipModal();
       });
     }
     el.modalCloseBtn.addEventListener('click', closePlayerModal);
@@ -2881,24 +3185,23 @@
     await checkAuthSession();
     loadCatalog(1);
 
-    // Check for Stripe Checkout Return URL Params
+    // Check for Real Stripe Checkout Return URL Params (No demo bypass)
     const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('payment') === 'success') {
+    if (urlParams.get('payment') === 'success' && urlParams.get('session_id')) {
       const sessionId = urlParams.get('session_id');
-      const isDemo = urlParams.get('demo') === 'true';
       window.history.replaceState({}, document.title, window.location.pathname);
       (async () => {
         try {
-          const verifyUrl = isDemo ? '/api/stripe/verify-session?demo=true' : `/api/stripe/verify-session?session_id=${sessionId}`;
-          const res = await fetchAPI(verifyUrl);
+          const res = await fetchAPI(`/api/stripe/verify-session?session_id=${encodeURIComponent(sessionId)}`);
           if (res.success && res.user) {
             state.currentUser = res.user;
             renderNavUserUI();
             showProfileView();
-            showToast('🎉 Welcome to Aurora VIP! 100% Ad-Free 4K streaming is active!');
+            showToast('🎉 Payment confirmed! Aurora VIP (Zero Ads) is now active!');
           }
         } catch (err) {
           console.warn('Stripe verification failed:', err.message);
+          showToast(`Payment verification error: ${err.message}`);
         }
       })();
     } else if (urlParams.get('payment') === 'cancelled') {
@@ -2906,7 +3209,7 @@
       showToast('Payment was cancelled. You remain on the Free plan.');
     }
 
-    console.log('%c🎬 Aurora Streaming Platform with VIP Subscriptions & Admin Portal active!', 'color: #E50914; font-size: 14px; font-weight: bold;');
+    console.log('%c🎬 Aurora Streaming Platform powered by Supabase Postgres is active!', 'color: #E50914; font-size: 14px; font-weight: bold;');
   }
 
   if (document.readyState === 'loading') {

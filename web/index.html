@@ -8,8 +8,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600;1,700&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=6.0">
+  <link rel="stylesheet" href="style.css?v=7.0">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎬</text></svg>">
+  <script>
+    try {
+      if (localStorage.getItem('aurora_welcome_seen') === 'true' || localStorage.getItem('aurora_auth_token')) {
+        document.documentElement.classList.add('hide-welcome-screen');
+      }
+    } catch (_) {}
+  </script>
 </head>
 <body class="theme-noir">
 
@@ -601,6 +608,9 @@
           <span class="modal-meta-tag" id="modalMetaTag">1080p Full HD</span>
         </div>
         <div class="modal-header-actions">
+          <button class="ad-shield-pill active" id="modalAdShieldBtn" title="VIP Ad-Free Status">
+            <span class="shield-dot"></span><span>Ad-Free</span>
+          </button>
           <button class="modal-tool-btn" id="modalExternalBtn" title="Open Stream in New Window">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
@@ -626,6 +636,41 @@
             <div class="spinner"></div>
             <span>Connecting to high-speed stream server...</span>
           </div>
+
+          <!-- Pre-Roll Advertisement Overlay (Free accounts ONLY; hidden for VIP) -->
+          <div class="player-ad-overlay" id="playerAdOverlay" style="display: none;">
+            <div class="player-ad-card">
+              <div class="player-ad-top-row">
+                <span class="player-ad-badge">ADVERTISEMENT • FREE TIER</span>
+                <span class="player-ad-timer" id="playerAdTimer">Video starts in 12s</span>
+              </div>
+              <div class="player-ad-content">
+                <div class="player-ad-icon">🎬</div>
+                <h4>Watch Unlimited 4K Movies &amp; Shows with ZERO Ads</h4>
+                <p>Free accounts include short pre-roll advertisements before playback. Upgrade to Aurora VIP to skip all ads forever and unlock 4K Ultra HD servers.</p>
+              </div>
+              <div class="player-ad-progress-track">
+                <div class="player-ad-progress-fill" id="playerAdProgressFill"></div>
+              </div>
+              <div class="player-ad-actions">
+                <button type="button" class="btn btn-primary player-ad-upgrade-btn" id="playerAdUpgradeBtn">
+                  👑 Upgrade to VIP — Remove Ads ($9.99/mo)
+                </button>
+                <button type="button" class="btn btn-secondary player-ad-skip-btn" id="playerAdSkipBtn" disabled>
+                  Wait 12s...
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Free-Tier Ad Strip below player (Hidden for VIP) -->
+        <div class="player-ad-banner" id="playerAdBanner" style="display: none;">
+          <div class="player-ad-banner-left">
+            <span class="player-ad-pill">AD</span>
+            <span>Free Plan: Ads are enabled on this player. Upgrade to VIP for 100% ad-free 4K streaming.</span>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="playerBannerUpgradeBtn">👑 Go Ad-Free</button>
         </div>
 
         <!-- Server Selector Bar -->
@@ -836,19 +881,19 @@
         <div class="auth-error-msg" id="authErrorMsg" style="display: none;"></div>
 
         <form id="authForm">
+          <div class="form-group">
+            <label for="authEmail" id="authEmailLabel">Email or Telephone</label>
+            <input type="text" id="authEmail" placeholder="name@example.com or +359 888 123 456" required autocomplete="username">
+          </div>
+
+          <div class="form-group" id="passwordGroup">
+            <label for="authPassword" id="authPasswordLabel">Password</label>
+            <input type="password" id="authPassword" placeholder="Enter your password" required autocomplete="current-password">
+          </div>
+
           <div class="form-group" id="usernameGroup" style="display: none;">
-            <label for="authUsername">Username</label>
-            <input type="text" id="authUsername" placeholder="Choose a username" autocomplete="username">
-          </div>
-
-          <div class="form-group">
-            <label for="authEmail" id="authEmailLabel">Email or Username</label>
-            <input type="text" id="authEmail" placeholder="Enter your email or username" required autocomplete="email">
-          </div>
-
-          <div class="form-group">
-            <label for="authPassword">Password</label>
-            <input type="password" id="authPassword" placeholder="Your secret password" required autocomplete="current-password">
+            <label for="authUsername">Profile Name (optional)</label>
+            <input type="text" id="authUsername" placeholder="Your profile name (optional)" autocomplete="name">
           </div>
 
           <button type="submit" class="btn btn-primary btn-block auth-submit-btn" id="authSubmitBtn">Sign In</button>
@@ -890,6 +935,15 @@
         </div>
 
         <div class="hub-profiles-list" id="hubProfilesList"></div>
+
+        <div class="hub-password-section">
+          <h4>Change Account Password</h4>
+          <form id="hubChangePasswordForm" class="hub-password-form">
+            <input type="password" id="hubCurrentPassword" placeholder="Current password" required>
+            <input type="password" id="hubNewPassword" placeholder="New password (min 4 chars)" required>
+            <button type="submit" class="btn btn-secondary btn-sm" id="hubChangePasswordBtn">Update Password</button>
+          </form>
+        </div>
 
         <div class="account-hub-actions">
           <button class="btn btn-secondary btn-sm" id="hubSwitchWhoBtn">Switch Profile</button>
@@ -985,16 +1039,20 @@
       <div class="admin-tabs">
         <button class="admin-tab-btn active" data-tab="analytics" id="adminTabAnalyticsBtn">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z"/></svg>
-          Traffic &amp; Visits
+          Overview &amp; Traffic
         </button>
         <button class="admin-tab-btn" data-tab="users" id="adminTabUsersBtn">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
-          User Accounts &amp; VIP Grants
+          Accounts &amp; Profiles
+        </button>
+        <button class="admin-tab-btn" data-tab="activity" id="adminTabActivityBtn">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+          Payments &amp; Watchlists
         </button>
       </div>
 
       <div class="admin-body">
-        <!-- TAB 1: Traffic & Visit Analytics -->
+        <!-- TAB 1: Overview & Live Traffic -->
         <div class="admin-tab-content active" id="adminTabAnalytics">
           <div class="admin-stats-grid">
             <div class="admin-stat-card">
@@ -1017,6 +1075,15 @@
 
             <div class="admin-stat-card">
               <div class="stat-top">
+                <span class="stat-label">Accounts &amp; Profiles</span>
+                <span class="stat-icon-wrap" style="color: #a855f7;">🪪</span>
+              </div>
+              <div class="stat-value" id="adminTotalAccounts">0</div>
+              <div class="stat-footer" id="adminTotalProfilesSub">0 total profiles</div>
+            </div>
+
+            <div class="admin-stat-card">
+              <div class="stat-top">
                 <span class="stat-label">VIP Subscribers</span>
                 <span class="stat-icon-wrap" style="color: #f59e0b;">👑</span>
               </div>
@@ -1031,6 +1098,15 @@
               </div>
               <div class="stat-value" id="adminTotalStreams">0</div>
               <div class="stat-footer">Movies &amp; Series episodes</div>
+            </div>
+
+            <div class="admin-stat-card">
+              <div class="stat-top">
+                <span class="stat-label">Saved &amp; Watching</span>
+                <span class="stat-icon-wrap" style="color: #06b6d4;">📌</span>
+              </div>
+              <div class="stat-value" id="adminTotalSaved">0</div>
+              <div class="stat-footer" id="adminTotalSavedSub">0 Continue Watching • 0 Watchlist</div>
             </div>
           </div>
 
@@ -1054,32 +1130,53 @@
           </div>
         </div>
 
-        <!-- TAB 2: User Account Management -->
+        <!-- TAB 2: Accounts & Profiles Explorer -->
         <div class="admin-tab-content" id="adminTabUsers" style="display: none;">
           <div class="admin-users-toolbar">
             <div class="admin-search-wrap">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-              <input type="text" id="adminUserSearchInput" placeholder="Filter by email or username...">
+              <input type="text" id="adminUserSearchInput" placeholder="Filter by email, telephone, name, or profile...">
             </div>
-            <button class="btn btn-secondary btn-sm" id="adminRefreshUsersBtn">↻ Refresh List</button>
+            <button class="btn btn-secondary btn-sm" id="adminRefreshUsersBtn">↻ Refresh Live Data</button>
           </div>
 
           <div class="admin-table-wrap">
             <table class="admin-table">
               <thead>
                 <tr>
-                  <th>User</th>
-                  <th>Email</th>
+                  <th>Account</th>
+                  <th>Email / Telephone</th>
                   <th>Role</th>
-                  <th>Plan Tier</th>
-                  <th>Profiles</th>
-                  <th>Action</th>
+                  <th>VIP Tier</th>
+                  <th>Profiles &amp; Shows</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody id="adminUsersTableBody">
                 <!-- User rows rendered via JS -->
               </tbody>
             </table>
+          </div>
+
+          <!-- Selected Account Deep Inspector (Shows every profile + Continue Watching + Watchlist) -->
+          <div class="admin-inspector-panel" id="adminAccountInspector" style="display: none;">
+            <div class="admin-inspector-header">
+              <h4 id="adminInspectorTitle">Account Inspector</h4>
+              <button type="button" class="btn btn-secondary btn-sm" id="adminInspectorCloseBtn">Close</button>
+            </div>
+            <div class="admin-inspector-body" id="adminInspectorBody"></div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Payments & All Profile Watch Activity -->
+        <div class="admin-tab-content" id="adminTabActivity" style="display: none;">
+          <div class="admin-activity-box" style="margin-bottom: 20px;">
+            <h4>VIP Payments &amp; Grants Ledger</h4>
+            <div class="admin-streams-list" id="adminPaymentsList"></div>
+          </div>
+          <div class="admin-activity-box">
+            <h4>All Profiles — Active Continue Watching Lists</h4>
+            <div class="admin-streams-list" id="adminAllContinueList"></div>
           </div>
         </div>
       </div>
@@ -1103,6 +1200,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=6.0"></script>
+  <script src="app.js?v=7.0"></script>
 </body>
 </html>

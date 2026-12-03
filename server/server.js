@@ -9,9 +9,6 @@ const PORT = process.env.PORT || 5000;
 const TMDB_API_KEY = process.env.TMDB_API_KEY || '6497f9649efc88cff5d4708194da4269';
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const WEB_DIR = path.join(__dirname, '..', 'web');
-const DATA_DIR = path.join(__dirname, 'data');
-const USERS_FILE = path.join(DATA_DIR, 'users.json');
-const ANALYTICS_FILE = path.join(DATA_DIR, 'analytics.json');
 
 // Lightweight .env file loader (zero external dependencies)
 const ENV_FILE = path.join(__dirname, '..', '.env');
@@ -33,87 +30,71 @@ if (fs.existsSync(ENV_FILE)) {
   }
 }
 
-// Ensure data directory exists
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
+// Supabase Configuration (Zero-dependency native HTTPS client)
+const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://mongqeiqwpmywrmkzjcb.supabase.co').replace(/\/+$/, '');
+const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_pVXiB9Xyxe8QLnTfYQSHeA_JwtvW4kP';
+const AURORA_SERVER_SECRET = process.env.AURORA_SERVER_SECRET || '';
 
-// Traffic & Visit Analytics Storage Helpers
-function loadAnalytics() {
-  try {
-    if (fs.existsSync(ANALYTICS_FILE)) {
-      const content = fs.readFileSync(ANALYTICS_FILE, 'utf8');
-      return JSON.parse(content || '{}');
+function callSupabaseRPC(fnName, params = {}) {
+  return new Promise((resolve, reject) => {
+    try {
+      const parsed = new URL(`${SUPABASE_URL}/rest/v1/rpc/${fnName}`);
+      const postData = JSON.stringify(params);
+
+      const req = https.request({
+        hostname: parsed.hostname,
+        port: parsed.port || 443,
+        path: parsed.pathname + parsed.search,
+        method: 'POST',
+        timeout: 12000,
+        headers: {
+          'apikey': SUPABASE_PUBLISHABLE_KEY,
+          'Authorization': `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Content-Length': Buffer.byteLength(postData)
+        }
+      }, (res) => {
+        let data = '';
+        res.on('data', chunk => { data += chunk; });
+        res.on('end', () => {
+          try {
+            const json = data ? JSON.parse(data) : {};
+            if (res.statusCode >= 200 && res.statusCode < 300) {
+              resolve(json);
+            } else {
+              const msg = json.message || json.error || `Supabase RPC ${fnName} failed (HTTP ${res.statusCode})`;
+              reject(new Error(msg));
+            }
+          } catch (parseErr) {
+            reject(new Error(`Invalid JSON from Supabase RPC ${fnName}`));
+          }
+        });
+      });
+
+      req.on('error', reject);
+      req.on('timeout', () => {
+        req.destroy();
+        reject(new Error(`Supabase RPC ${fnName} timed out`));
+      });
+      req.write(postData);
+      req.end();
+    } catch (err) {
+      reject(err);
     }
-  } catch (err) {
-    console.warn('Error reading analytics.json:', err.message);
-  }
-  return {
-    totalVisits: 0,
-    daily: {},
-    streams: { total: 0, recent: [] }
-  };
+  });
 }
 
-function saveAnalytics(data) {
+function recordVisit(req, visitPath = '/') {
   try {
-    fs.writeFileSync(ANALYTICS_FILE, JSON.stringify(data, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Error saving analytics.json:', err.message);
-  }
-}
-
-function recordVisit(req) {
-  try {
-    const analytics = loadAnalytics();
-    analytics.totalVisits = (analytics.totalVisits || 0) + 1;
-    if (!analytics.daily) analytics.daily = {};
-
     const today = new Date().toISOString().slice(0, 10);
-    if (!analytics.daily[today]) {
-      analytics.daily[today] = { visits: 0, uniques: [], streams: 0 };
-    }
-    analytics.daily[today].visits += 1;
-
-    // Privacy-preserving unique visitor IP hash
-    const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
-    const ipHash = crypto.createHash('sha256').update(ip + today).digest('hex').slice(0, 12);
-    if (!analytics.daily[today].uniques.includes(ipHash)) {
-      analytics.daily[today].uniques.push(ipHash);
-    }
-
-    // Keep last 30 days
-    const dates = Object.keys(analytics.daily).sort();
-    if (dates.length > 30) {
-      delete analytics.daily[dates[0]];
-    }
-
-    saveAnalytics(analytics);
-  } catch (e) {}
-}
-
-function recordStream(mediaTitle, type, id, isVip) {
-  try {
-    const analytics = loadAnalytics();
-    if (!analytics.streams) analytics.streams = { total: 0, recent: [] };
-    analytics.streams.total += 1;
-
-    const today = new Date().toISOString().slice(0, 10);
-    if (analytics.daily && analytics.daily[today]) {
-      analytics.daily[today].streams = (analytics.daily[today].streams || 0) + 1;
-    }
-
-    if (!analytics.streams.recent) analytics.streams.recent = [];
-    analytics.streams.recent.unshift({
-      title: mediaTitle || `ID: ${id}`,
-      type: type || 'movie',
-      isVip: !!isVip,
-      timestamp: Date.now()
-    });
-    if (analytics.streams.recent.length > 50) analytics.streams.recent.pop();
-
-    saveAnalytics(analytics);
-  } catch (e) {}
+    const rawIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1').split(',')[0].trim();
+    const ipHash = crypto.createHash('sha256').update(rawIp + ':' + today).digest('hex').slice(0, 16);
+    callSupabaseRPC('aurora_record_visit', {
+      p_ip_hash: ipHash,
+      p_path: visitPath
+    }).catch(() => {});
+  } catch (_) {}
 }
 
 // Stripe API Helpers (Zero external dependencies)
@@ -185,7 +166,7 @@ function retrieveStripeCheckoutSession(sessionId) {
     const req = https.request({
       hostname: 'api.stripe.com',
       port: 443,
-      path: `/v1/checkout/sessions/${sessionId}`,
+      path: `/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
       method: 'GET',
       headers: {
         'Authorization': `Bearer ${secretKey}`
@@ -212,86 +193,15 @@ function retrieveStripeCheckoutSession(sessionId) {
   });
 }
 
-// User accounts and multi-profile storage helpers
-function loadUsers() {
-  try {
-    if (fs.existsSync(USERS_FILE)) {
-      const content = fs.readFileSync(USERS_FILE, 'utf8');
-      return JSON.parse(content || '{}');
-    }
-  } catch (err) {
-    console.warn('Error reading users.json:', err.message);
-  }
-  return {};
-}
-
-function saveUsers(users) {
-  try {
-    fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Error saving users.json:', err.message);
-  }
-}
-
-function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
-  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
-  return { salt, hash };
-}
-
-function verifyPassword(password, salt, storedHash) {
-  try {
-    const hash = crypto.scryptSync(password, salt, 64).toString('hex');
-    return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(storedHash, 'hex'));
-  } catch (e) {
-    return false;
-  }
-}
-
-function generateToken() {
-  return crypto.randomBytes(32).toString('hex');
-}
-
 function getAuthToken(req) {
   const authHeader = req.headers['authorization'];
   if (authHeader && authHeader.startsWith('Bearer ')) {
     return authHeader.slice(7).trim();
   }
-  return req.headers['x-auth-token'] || '';
+  return (req.headers['x-auth-token'] || '').trim();
 }
 
-function getUserByToken(token) {
-  if (!token) return null;
-  const users = loadUsers();
-  for (const userId of Object.keys(users)) {
-    const user = users[userId];
-    if (user.sessions && user.sessions.includes(token)) {
-      return { user, users };
-    }
-  }
-  return null;
-}
-
-function sanitizeUser(user) {
-  const isVIP = user.plan === 'vip' || user.plan === 'premium' || user.role === 'admin' || !!user.isVIP;
-  return {
-    id: user.id,
-    email: user.email,
-    username: user.username,
-    role: user.role || 'user',
-    plan: isVIP ? 'vip' : (user.plan || 'free'),
-    isVIP: isVIP,
-    vipExpiresAt: user.vipExpiresAt || null,
-    createdAt: user.createdAt,
-    profiles: (user.profiles || []).map(p => ({
-      id: p.id,
-      name: p.name,
-      avatar: p.avatar,
-      isKids: !!p.isKids,
-      watchlistCount: (p.watchlist || []).length,
-      historyCount: (p.history || []).length
-    }))
-  };
-}
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function parseRequestBody(req) {
   return new Promise((resolve, reject) => {
@@ -556,7 +466,7 @@ function fetchTMDB(endpoint, queryParams = {}) {
 // Streaming URL generator
 function getMovieStreamSources(id, isVip = false) {
   const freeServers = [
-    { name: 'VidLink (Ad-Free HD)', url: `https://vidlink.pro/movie/${id}`, quality: '1080p', speed: 'Fast' },
+    { name: 'VidLink (Standard HD)', url: `https://vidlink.pro/movie/${id}`, quality: '1080p', speed: 'Standard' },
     { name: 'VidSrc (Fast)', url: `https://vidsrc.to/embed/movie/${id}`, quality: '1080p', speed: 'Fast' },
     { name: 'Embed.su', url: `https://embed.su/embed/movie/${id}`, quality: '1080p', speed: 'Ultra' },
     { name: 'VidSrc.xyz', url: `https://vidsrc.xyz/embed/movie/${id}`, quality: 'HD', speed: 'Standard' },
@@ -570,6 +480,7 @@ function getMovieStreamSources(id, isVip = false) {
       id: String(id),
       type: 'movie',
       isVip: false,
+      hasAds: true,
       servers: freeServers
     };
   }
@@ -584,8 +495,8 @@ function getMovieStreamSources(id, isVip = false) {
       speed: torboxKey ? '80 Gbps' : 'Blazing' 
     },
     { 
-      name: '👑 Aurora VIP Bluray 1080p', 
-      url: `https://vidlink.pro/movie/${id}`, 
+      name: '👑 Aurora VIP Bluray 1080p (Zero Ads)', 
+      url: `https://vidsrc.to/embed/movie/${id}`, 
       quality: '1080p Bluray', 
       speed: 'Direct' 
     },
@@ -596,6 +507,7 @@ function getMovieStreamSources(id, isVip = false) {
     id: String(id),
     type: 'movie',
     isVip: true,
+    hasAds: false,
     servers: vipServers
   };
 }
@@ -605,7 +517,7 @@ function getTvStreamSources(id, season, episode, isVip = false) {
   const e = parseInt(episode, 10) || 1;
 
   const freeServers = [
-    { name: 'VidLink (Ad-Free HD)', url: `https://vidlink.pro/tv/${id}/${s}/${e}`, quality: '1080p', speed: 'Fast' },
+    { name: 'VidLink (Standard HD)', url: `https://vidlink.pro/tv/${id}/${s}/${e}`, quality: '1080p', speed: 'Standard' },
     { name: 'VidSrc (Fast)', url: `https://vidsrc.to/embed/tv/${id}/${s}/${e}`, quality: '1080p', speed: 'Fast' },
     { name: 'Embed.su', url: `https://embed.su/embed/tv/${id}/${s}/${e}`, quality: '1080p', speed: 'Ultra' },
     { name: 'VidSrc.xyz', url: `https://vidsrc.xyz/embed/tv/${id}/${s}-${e}`, quality: 'HD', speed: 'Standard' },
@@ -621,6 +533,7 @@ function getTvStreamSources(id, season, episode, isVip = false) {
       season: s,
       episode: e,
       isVip: false,
+      hasAds: true,
       servers: freeServers
     };
   }
@@ -634,8 +547,8 @@ function getTvStreamSources(id, season, episode, isVip = false) {
       speed: torboxKey ? '80 Gbps' : 'Blazing' 
     },
     { 
-      name: '👑 Aurora VIP Bluray 1080p', 
-      url: `https://vidlink.pro/tv/${id}/${s}/${e}`, 
+      name: '👑 Aurora VIP Bluray 1080p (Zero Ads)', 
+      url: `https://vidsrc.to/embed/tv/${id}/${s}/${e}`, 
       quality: '1080p Bluray', 
       speed: 'Direct' 
     },
@@ -648,6 +561,7 @@ function getTvStreamSources(id, season, episode, isVip = false) {
     season: s,
     episode: e,
     isVip: true,
+    hasAds: false,
     servers: vipServers
   };
 }
@@ -741,377 +655,251 @@ async function handleRequest(req, res) {
   const query = parsedUrl.query;
 
   // ==========================================
-  // AUTH & MULTI-PROFILE ENDPOINTS (Netflix style)
+  // AUTH & MULTI-PROFILE ENDPOINTS (Supabase Postgres)
   // ==========================================
 
-  // A. Register Account
+  // A. Register Account (Email OR Telephone + Password -> ALWAYS regular non-VIP user)
   if (req.method === 'POST' && pathname === '/api/auth/register') {
     try {
       const body = await parseRequestBody(req);
-      const email = (body.email || '').trim().toLowerCase();
-      const username = (body.username || '').trim();
+      const identifier = (body.identifier || body.email || body.phone || '').trim();
       const password = body.password || '';
+      const profileName = (body.profileName || body.username || '').trim();
 
-      if (!email || !email.includes('@')) {
-        return sendJSON(res, 400, { error: 'A valid email address is required.' });
+      const rpcRes = await callSupabaseRPC('aurora_register_account', {
+        p_identifier: identifier,
+        p_password: password,
+        p_profile_name: profileName || null
+      });
+
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 400, { error: rpcRes.error });
       }
-      if (!username || username.length < 3 || username.length > 20) {
-        return sendJSON(res, 400, { error: 'Username must be between 3 and 20 characters.' });
-      }
-      if (!password || password.length < 4) {
-        return sendJSON(res, 400, { error: 'Password must be at least 4 characters.' });
-      }
-
-      const users = loadUsers();
-      for (const uid of Object.keys(users)) {
-        if (users[uid].email.toLowerCase() === email) {
-          return sendJSON(res, 400, { error: 'An account with this email already exists.' });
-        }
-        if (users[uid].username.toLowerCase() === username.toLowerCase()) {
-          return sendJSON(res, 400, { error: 'This username is already taken.' });
-        }
-      }
-
-      const { salt, hash } = hashPassword(password);
-      const userId = 'usr_' + crypto.randomBytes(8).toString('hex');
-      const token = generateToken();
-
-      const defaultProfile = {
-        id: 'prof_' + crypto.randomBytes(6).toString('hex'),
-        name: username,
-        avatar: 'avatar-red',
-        isKids: false,
-        watchlist: [],
-        history: []
-      };
-
-      const isFirst = Object.keys(users).length === 0;
-      const newUser = {
-        id: userId,
-        email,
-        username,
-        role: isFirst ? 'admin' : 'user',
-        plan: isFirst ? 'vip' : 'free',
-        isVIP: isFirst,
-        salt,
-        hash,
-        createdAt: Date.now(),
-        sessions: [token],
-        profiles: [defaultProfile]
-      };
-
-      users[userId] = newUser;
-      saveUsers(users);
-
       return sendJSON(res, 201, {
-        token,
-        user: sanitizeUser(newUser),
-        activeProfile: defaultProfile
+        token: rpcRes.token,
+        user: rpcRes.user,
+        activeProfile: rpcRes.activeProfile
       });
     } catch (err) {
-      return sendJSON(res, 400, { error: err.message || 'Registration failed' });
+      return sendJSON(res, 500, { error: err.message || 'Registration failed' });
     }
   }
 
-  // B. Login Account
+  // B. Login Account (First field: Email or Telephone; Second field: Password)
   if (req.method === 'POST' && pathname === '/api/auth/login') {
     try {
       const body = await parseRequestBody(req);
-      const emailOrUsername = (body.emailOrUsername || '').trim().toLowerCase();
+      const identifier = (body.identifier || body.emailOrUsername || body.email || body.phone || '').trim();
       const password = body.password || '';
 
-      if (!emailOrUsername || !password) {
-        return sendJSON(res, 400, { error: 'Please enter your email/username and password.' });
+      const rpcRes = await callSupabaseRPC('aurora_login_account', {
+        p_identifier: identifier,
+        p_password: password
+      });
+
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 401, { error: rpcRes.error });
       }
-
-      const users = loadUsers();
-      let matchedUser = null;
-
-      for (const uid of Object.keys(users)) {
-        const u = users[uid];
-        if (u.email.toLowerCase() === emailOrUsername || u.username.toLowerCase() === emailOrUsername) {
-          matchedUser = u;
-          break;
-        }
-      }
-
-      if (!matchedUser || !verifyPassword(password, matchedUser.salt, matchedUser.hash)) {
-        return sendJSON(res, 401, { error: 'Invalid credentials. Please check your password.' });
-      }
-
-      const token = generateToken();
-      if (!matchedUser.sessions) matchedUser.sessions = [];
-      matchedUser.sessions.push(token);
-      if (matchedUser.sessions.length > 10) matchedUser.sessions.shift();
-
-      saveUsers(users);
-
       return sendJSON(res, 200, {
-        token,
-        user: sanitizeUser(matchedUser),
-        activeProfile: matchedUser.profiles[0] || null
+        token: rpcRes.token,
+        user: rpcRes.user,
+        activeProfile: rpcRes.activeProfile
       });
     } catch (err) {
-      return sendJSON(res, 400, { error: err.message || 'Login failed' });
+      return sendJSON(res, 500, { error: err.message || 'Login failed' });
     }
   }
 
   // C. Get Current User & Profiles
   if (req.method === 'GET' && pathname === '/api/auth/me') {
-    const authData = getUserByToken(getAuthToken(req));
-    if (!authData) {
-      return sendJSON(res, 401, { error: 'Unauthorized session' });
+    try {
+      const rpcRes = await callSupabaseRPC('aurora_get_me', {
+        p_token: getAuthToken(req)
+      });
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 401, { error: rpcRes.error });
+      }
+      return sendJSON(res, 200, { user: rpcRes.user });
+    } catch (err) {
+      return sendJSON(res, 500, { error: err.message || 'Session check failed' });
     }
-    return sendJSON(res, 200, { user: sanitizeUser(authData.user) });
   }
 
   // D. Logout
   if (req.method === 'POST' && pathname === '/api/auth/logout') {
-    const token = getAuthToken(req);
-    const authData = getUserByToken(token);
-    if (authData) {
-      authData.user.sessions = (authData.user.sessions || []).filter(s => s !== token);
-      saveUsers(authData.users);
+    try {
+      await callSupabaseRPC('aurora_logout', { p_token: getAuthToken(req) });
+      return sendJSON(res, 200, { success: true });
+    } catch (err) {
+      return sendJSON(res, 200, { success: true });
     }
-    return sendJSON(res, 200, { success: true });
+  }
+
+  // D2. Change Own Password (Authenticated)
+  if (req.method === 'POST' && pathname === '/api/auth/change-password') {
+    try {
+      const body = await parseRequestBody(req);
+      const rpcRes = await callSupabaseRPC('aurora_change_password', {
+        p_token: getAuthToken(req),
+        p_current_password: body.currentPassword || '',
+        p_new_password: body.newPassword || ''
+      });
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 400, { error: rpcRes.error });
+      }
+      return sendJSON(res, 200, { success: true, message: rpcRes.message || 'Password updated!' });
+    } catch (err) {
+      return sendJSON(res, 500, { error: err.message || 'Password update failed' });
+    }
   }
 
   // E. Create New Profile (Netflix "Who's Watching?")
   if (req.method === 'POST' && pathname === '/api/profiles/create') {
-    const authData = getUserByToken(getAuthToken(req));
-    if (!authData) {
-      return sendJSON(res, 401, { error: 'Please sign in to manage profiles' });
-    }
-
-    const { user, users } = authData;
-    if (user.profiles && user.profiles.length >= 10) {
-      return sendJSON(res, 400, { error: 'Maximum 10 profiles allowed per account.' });
-    }
-
     try {
       const body = await parseRequestBody(req);
-      const name = (body.name || '').trim().slice(0, 20);
-      if (!name) {
-        return sendJSON(res, 400, { error: 'Profile name is required' });
-      }
-
-      const defaultAvatars = ['avatar-red', 'avatar-blue', 'avatar-yellow', 'avatar-green', 'avatar-purple', 'avatar-pink', 'avatar-teal', 'avatar-kids'];
-      const avatar = (typeof body.avatar === 'string' && body.avatar.trim()) ? body.avatar.trim().slice(0, 40) : defaultAvatars[user.profiles.length % defaultAvatars.length];
-      const isKids = Boolean(body.isKids);
-
-      const newProfile = {
-        id: 'prof_' + crypto.randomBytes(6).toString('hex'),
-        name,
-        avatar,
-        isKids,
-        watchlist: [],
-        history: []
-      };
-
-      if (!user.profiles) user.profiles = [];
-      user.profiles.push(newProfile);
-      saveUsers(users);
-
-      return sendJSON(res, 201, {
-        user: sanitizeUser(user),
-        profile: newProfile
+      const rpcRes = await callSupabaseRPC('aurora_create_profile', {
+        p_token: getAuthToken(req),
+        p_name: (body.name || '').trim(),
+        p_avatar: typeof body.avatar === 'string' ? body.avatar.trim() : 'avatar-red',
+        p_is_kids: Boolean(body.isKids)
       });
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 400, { error: rpcRes.error });
+      }
+      return sendJSON(res, 201, { user: rpcRes.user, profile: rpcRes.profile });
     } catch (err) {
-      return sendJSON(res, 400, { error: err.message || 'Failed to create profile' });
+      return sendJSON(res, 500, { error: err.message || 'Failed to create profile' });
     }
   }
 
   // F. Update Existing Profile
   if (req.method === 'PUT' && pathname === '/api/profiles/update') {
-    const authData = getUserByToken(getAuthToken(req));
-    if (!authData) {
-      return sendJSON(res, 401, { error: 'Unauthorized' });
-    }
-
-    const { user, users } = authData;
     try {
       const body = await parseRequestBody(req);
-      const profile = (user.profiles || []).find(p => p.id === body.profileId);
-      if (!profile) {
-        return sendJSON(res, 404, { error: 'Profile not found' });
+      if (!UUID_REGEX.test(body.profileId || '')) {
+        return sendJSON(res, 400, { error: 'Invalid profile ID' });
       }
-
-      if (body.name && body.name.trim()) {
-        profile.name = body.name.trim().slice(0, 20);
-      }
-      if (body.avatar) {
-        profile.avatar = body.avatar;
-      }
-      if (typeof body.isKids === 'boolean') {
-        profile.isKids = body.isKids;
-      }
-
-      saveUsers(users);
-      return sendJSON(res, 200, {
-        user: sanitizeUser(user),
-        profile
+      const rpcRes = await callSupabaseRPC('aurora_update_profile', {
+        p_token: getAuthToken(req),
+        p_profile_id: body.profileId,
+        p_name: typeof body.name === 'string' ? body.name.trim() : null,
+        p_avatar: typeof body.avatar === 'string' ? body.avatar.trim() : null,
+        p_is_kids: typeof body.isKids === 'boolean' ? body.isKids : null
       });
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 400, { error: rpcRes.error });
+      }
+      return sendJSON(res, 200, { user: rpcRes.user, profile: rpcRes.profile });
     } catch (err) {
-      return sendJSON(res, 400, { error: err.message || 'Failed to update profile' });
+      return sendJSON(res, 500, { error: err.message || 'Failed to update profile' });
     }
   }
 
   // G. Delete Profile
-  const deleteProfileMatch = pathname.match(/^\/api\/profiles\/(prof_[a-zA-Z0-9]+)$/);
+  const deleteProfileMatch = pathname.match(/^\/api\/profiles\/([0-9a-f-]{36})$/i);
   if (req.method === 'DELETE' && deleteProfileMatch) {
-    const authData = getUserByToken(getAuthToken(req));
-    if (!authData) {
-      return sendJSON(res, 401, { error: 'Unauthorized' });
+    try {
+      const rpcRes = await callSupabaseRPC('aurora_delete_profile', {
+        p_token: getAuthToken(req),
+        p_profile_id: deleteProfileMatch[1]
+      });
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 400, { error: rpcRes.error });
+      }
+      return sendJSON(res, 200, { user: rpcRes.user });
+    } catch (err) {
+      return sendJSON(res, 500, { error: err.message || 'Failed to delete profile' });
     }
-
-    const profileId = deleteProfileMatch[1];
-    const { user, users } = authData;
-
-    if (!user.profiles || user.profiles.length <= 1) {
-      return sendJSON(res, 400, { error: 'You must have at least one profile on your account.' });
-    }
-
-    const idx = user.profiles.findIndex(p => p.id === profileId);
-    if (idx === -1) {
-      return sendJSON(res, 404, { error: 'Profile not found' });
-    }
-
-    user.profiles.splice(idx, 1);
-    saveUsers(users);
-
-    return sendJSON(res, 200, { user: sanitizeUser(user) });
   }
 
-  // H. Get Profile Data (Watchlist & History)
-  const profileDataMatch = pathname.match(/^\/api\/profiles\/(prof_[a-zA-Z0-9]+)\/data$/);
+  // H. Get Profile Data (Watchlist & Continue Watching)
+  const profileDataMatch = pathname.match(/^\/api\/profiles\/([0-9a-f-]{36})\/data$/i);
   if (req.method === 'GET' && profileDataMatch) {
-    const authData = getUserByToken(getAuthToken(req));
-    if (!authData) {
-      return sendJSON(res, 401, { error: 'Unauthorized' });
-    }
-
-    const profileId = profileDataMatch[1];
-    const profile = (authData.user.profiles || []).find(p => p.id === profileId);
-    if (!profile) {
-      return sendJSON(res, 404, { error: 'Profile not found' });
-    }
-
-    return sendJSON(res, 200, {
-      profileId,
-      watchlist: profile.watchlist || [],
-      history: profile.history || []
-    });
-  }
-
-  // I. Profile Watchlist Toggle / Add / Remove
-  const profileWatchlistMatch = pathname.match(/^\/api\/profiles\/(prof_[a-zA-Z0-9]+)\/watchlist$/);
-  if (req.method === 'POST' && profileWatchlistMatch) {
-    const authData = getUserByToken(getAuthToken(req));
-    if (!authData) {
-      return sendJSON(res, 401, { error: 'Unauthorized' });
-    }
-
-    const profileId = profileWatchlistMatch[1];
-    const { user, users } = authData;
-    const profile = (user.profiles || []).find(p => p.id === profileId);
-    if (!profile) {
-      return sendJSON(res, 404, { error: 'Profile not found' });
-    }
-
     try {
-      const body = await parseRequestBody(req);
-      const media = body.media;
-      if (!media || !media.id) {
-        return sendJSON(res, 400, { error: 'Media payload required' });
+      const rpcRes = await callSupabaseRPC('aurora_get_profile_data', {
+        p_token: getAuthToken(req),
+        p_profile_id: profileDataMatch[1]
+      });
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 400, { error: rpcRes.error });
       }
-
-      if (!profile.watchlist) profile.watchlist = [];
-
-      const existsIdx = profile.watchlist.findIndex(m => String(m.id) === String(media.id));
-      if (existsIdx >= 0) {
-        profile.watchlist.splice(existsIdx, 1);
-      } else {
-        profile.watchlist.unshift({
-          id: media.id,
-          title: media.title || media.name,
-          name: media.name || media.title,
-          media_type: media.media_type || (media.first_air_date ? 'tv' : 'movie'),
-          poster_path: media.poster_path,
-          backdrop_path: media.backdrop_path,
-          vote_average: media.vote_average,
-          release_date: media.release_date || media.first_air_date,
-          first_air_date: media.first_air_date || media.release_date,
-          overview: media.overview,
-          addedAt: Date.now()
-        });
-      }
-
-      saveUsers(users);
       return sendJSON(res, 200, {
-        watchlist: profile.watchlist,
-        inWatchlist: existsIdx === -1
+        profileId: rpcRes.profileId,
+        watchlist: rpcRes.watchlist || [],
+        history: rpcRes.history || []
       });
     } catch (err) {
-      return sendJSON(res, 400, { error: err.message || 'Failed to update watchlist' });
+      return sendJSON(res, 500, { error: err.message || 'Failed to load profile data' });
     }
   }
 
-  // J. Profile Watch History Record (Continue Watching)
-  const profileHistoryMatch = pathname.match(/^\/api\/profiles\/(prof_[a-zA-Z0-9]+)\/history$/);
-  if (req.method === 'POST' && profileHistoryMatch) {
-    const authData = getUserByToken(getAuthToken(req));
-    if (!authData) {
-      return sendJSON(res, 401, { error: 'Unauthorized' });
-    }
-
-    const profileId = profileHistoryMatch[1];
-    const { user, users } = authData;
-    const profile = (user.profiles || []).find(p => p.id === profileId);
-    if (!profile) {
-      return sendJSON(res, 404, { error: 'Profile not found' });
-    }
-
+  // I. Profile Watchlist Toggle
+  const profileWatchlistMatch = pathname.match(/^\/api\/profiles\/([0-9a-f-]{36})\/watchlist$/i);
+  if (req.method === 'POST' && profileWatchlistMatch) {
     try {
       const body = await parseRequestBody(req);
-      const media = body.media;
-      if (!media || !media.id) {
-        return sendJSON(res, 400, { error: 'Media payload required' });
-      }
-
-      if (!profile.history) profile.history = [];
-
-      // Deduplicate history
-      profile.history = profile.history.filter(h => String(h.id) !== String(media.id));
-      profile.history.unshift({
-        id: media.id,
-        title: media.title || media.name,
-        name: media.name || media.title,
-        media_type: media.media_type || (media.first_air_date ? 'tv' : 'movie'),
-        poster_path: media.poster_path,
-        backdrop_path: media.backdrop_path,
-        vote_average: media.vote_average,
-        season: body.season || 1,
-        episode: body.episode || 1,
-        watchedAt: Date.now()
+      const rpcRes = await callSupabaseRPC('aurora_toggle_watchlist', {
+        p_token: getAuthToken(req),
+        p_profile_id: profileWatchlistMatch[1],
+        p_media: body.media || {}
       });
-
-      // Keep top 40 history items
-      if (profile.history.length > 40) {
-        profile.history = profile.history.slice(0, 40);
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 400, { error: rpcRes.error });
       }
-
-      saveUsers(users);
-      return sendJSON(res, 200, { history: profile.history });
+      return sendJSON(res, 200, {
+        watchlist: rpcRes.watchlist || [],
+        inWatchlist: Boolean(rpcRes.inWatchlist)
+      });
     } catch (err) {
-      return sendJSON(res, 400, { error: err.message || 'Failed to update history' });
+      return sendJSON(res, 500, { error: err.message || 'Failed to update watchlist' });
+    }
+  }
+
+  // J. Profile Watch History Record (Continue Watching - persisted per profile in Supabase)
+  const profileHistoryMatch = pathname.match(/^\/api\/profiles\/([0-9a-f-]{36})\/history$/i);
+  if (req.method === 'POST' && profileHistoryMatch) {
+    try {
+      const body = await parseRequestBody(req);
+      const rpcRes = await callSupabaseRPC('aurora_upsert_continue_watching', {
+        p_token: getAuthToken(req),
+        p_profile_id: profileHistoryMatch[1],
+        p_media: body.media || {},
+        p_season: parseInt(body.season, 10) || 1,
+        p_episode: parseInt(body.episode, 10) || 1
+      });
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 400, { error: rpcRes.error });
+      }
+      return sendJSON(res, 200, { history: rpcRes.history || [] });
+    } catch (err) {
+      return sendJSON(res, 500, { error: err.message || 'Failed to update Continue Watching' });
+    }
+  }
+
+  // J2. Remove Item from Continue Watching
+  const removeHistoryMatch = pathname.match(/^\/api\/profiles\/([0-9a-f-]{36})\/history\/([^/]+)$/i);
+  if (req.method === 'DELETE' && removeHistoryMatch) {
+    try {
+      const rpcRes = await callSupabaseRPC('aurora_remove_continue_watching', {
+        p_token: getAuthToken(req),
+        p_profile_id: removeHistoryMatch[1],
+        p_media_id: decodeURIComponent(removeHistoryMatch[2]),
+        p_media_type: query.type || null
+      });
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 400, { error: rpcRes.error });
+      }
+      return sendJSON(res, 200, { history: rpcRes.history || [] });
+    } catch (err) {
+      return sendJSON(res, 500, { error: err.message || 'Failed to remove item' });
     }
   }
 
   // ==========================================
   // STRIPE PAYMENT & VIP SUBSCRIPTION ROUTES
+  // (VIP is ONLY granted after verified payment or explicit Admin grant)
   // ==========================================
 
-  // Stripe Client Config (Publishable Key & Status)
   if (req.method === 'GET' && pathname === '/api/stripe/config') {
     const isConfigured = Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_SECRET_KEY.startsWith('sk_'));
     return sendJSON(res, 200, {
@@ -1122,132 +910,114 @@ async function handleRequest(req, res) {
     });
   }
 
-  // Create Stripe Checkout Session
   if (req.method === 'POST' && pathname === '/api/stripe/create-checkout-session') {
-    const authData = getUserByToken(getAuthToken(req));
-    if (!authData) {
-      return sendJSON(res, 401, { error: 'Please sign in to subscribe to Aurora VIP' });
-    }
-
-    const { user } = authData;
-    const secretKey = process.env.STRIPE_SECRET_KEY;
-    const host = req.headers['host'] || 'localhost:5000';
-    const proto = req.headers['x-forwarded-proto'] || (host.includes('localhost') ? 'http' : 'https');
-    const origin = `${proto}://${host}`;
-
-    // If Stripe is not yet configured, provide demo / instant VIP test mode
-    if (!secretKey || !secretKey.startsWith('sk_')) {
-      return sendJSON(res, 200, {
-        isDemo: true,
-        message: 'Stripe keys not set in .env. You can test VIP upgrade instantly!',
-        demoSuccessUrl: `${origin}/?payment=success&demo=true&userId=${user.id}`
-      });
-    }
-
     try {
+      const me = await callSupabaseRPC('aurora_get_me', { p_token: getAuthToken(req) });
+      if (me.error || !me.user) {
+        return sendJSON(res, 401, { error: 'Please sign in to subscribe to Aurora VIP.' });
+      }
+
+      const secretKey = process.env.STRIPE_SECRET_KEY;
+      if (!secretKey || !secretKey.startsWith('sk_')) {
+        return sendJSON(res, 503, {
+          notConfigured: true,
+          error: 'Online payments are not yet configured. Add STRIPE_SECRET_KEY in server environment to accept VIP payments.'
+        });
+      }
+
+      const host = req.headers['host'] || 'localhost:5000';
+      const proto = req.headers['x-forwarded-proto'] || (host.includes('localhost') ? 'http' : 'https');
+      const origin = `${proto}://${host}`;
       const body = await parseRequestBody(req);
       const priceId = body.priceId || process.env.STRIPE_PRICE_ID;
-      const successUrl = `${origin}/?payment=success&session_id={CHECKOUT_SESSION_ID}`;
-      const cancelUrl = `${origin}/?payment=cancelled`;
 
       const session = await createStripeCheckoutSession({
-        email: user.email,
-        userId: user.id,
+        email: me.user.email || undefined,
+        userId: me.user.id,
         priceId,
-        successUrl,
-        cancelUrl
+        successUrl: `${origin}/?payment=success&session_id={CHECKOUT_SESSION_ID}`,
+        cancelUrl: `${origin}/?payment=cancelled`
       });
 
-      return sendJSON(res, 200, {
-        url: session.url,
-        sessionId: session.id
-      });
+      return sendJSON(res, 200, { url: session.url, sessionId: session.id });
     } catch (err) {
       console.error('[Stripe Checkout Error]:', err.message);
       return sendJSON(res, 400, { error: err.message || 'Failed to create Stripe checkout session' });
     }
   }
 
-  // Verify Checkout Session (Called on return from Stripe Checkout)
   if (req.method === 'GET' && pathname === '/api/stripe/verify-session') {
     const sessionId = query.session_id;
-    const isDemo = query.demo === 'true';
-    const authData = getUserByToken(getAuthToken(req));
-
-    if (!authData) {
-      return sendJSON(res, 401, { error: 'Unauthorized' });
-    }
-
-    const { user, users } = authData;
-
-    if (isDemo) {
-      user.plan = 'vip';
-      user.isVIP = true;
-      user.vipExpiresAt = Date.now() + (30 * 24 * 60 * 60 * 1000); // 30 days
-      saveUsers(users);
-      return sendJSON(res, 200, {
-        success: true,
-        user: sanitizeUser(user),
-        message: 'VIP membership activated (Test Mode)!'
-      });
-    }
-
     if (!sessionId) {
-      return sendJSON(res, 400, { error: 'session_id is required' });
+      return sendJSON(res, 400, { error: 'A verified Stripe session_id is required.' });
     }
 
     try {
-      const session = await retrieveStripeCheckoutSession(sessionId);
-      if (session.payment_status === 'paid' || session.status === 'complete') {
-        user.plan = 'vip';
-        user.isVIP = true;
-        user.stripeCustomerId = session.customer;
-        user.stripeSubscriptionId = session.subscription;
-        user.vipExpiresAt = Date.now() + (31 * 24 * 60 * 60 * 1000); // 31 days
-        saveUsers(users);
+      const me = await callSupabaseRPC('aurora_get_me', { p_token: getAuthToken(req) });
+      if (me.error || !me.user) {
+        return sendJSON(res, 401, { error: 'Unauthorized' });
+      }
 
+      const session = await retrieveStripeCheckoutSession(sessionId);
+      const paidUserId = session.client_reference_id || session.metadata?.userId;
+      if (paidUserId && paidUserId !== me.user.id) {
+        return sendJSON(res, 403, { error: 'Checkout session does not belong to this account.' });
+      }
+
+      if (session.payment_status === 'paid' || session.status === 'complete') {
+        const vipRes = await callSupabaseRPC('aurora_activate_vip_payment', {
+          p_server_secret: AURORA_SERVER_SECRET,
+          p_account_id: me.user.id,
+          p_stripe_customer_id: session.customer || null,
+          p_stripe_subscription_id: session.subscription || null,
+          p_stripe_session_id: session.id,
+          p_amount_cents: session.amount_total || 999,
+          p_currency: (session.currency || 'usd').toUpperCase()
+        });
+        if (vipRes.error) {
+          return sendJSON(res, vipRes.status || 500, { error: vipRes.error });
+        }
         return sendJSON(res, 200, {
           success: true,
-          user: sanitizeUser(user),
-          message: 'Payment verified! Aurora VIP membership is now active.'
+          user: vipRes.user,
+          message: 'Payment verified! Aurora VIP (Zero Ads) is now active.'
         });
-      } else {
-        return sendJSON(res, 400, { error: 'Payment has not been completed yet.' });
       }
+      return sendJSON(res, 400, { error: 'Payment has not been completed yet.' });
     } catch (err) {
       console.error('[Stripe Verify Error]:', err.message);
       return sendJSON(res, 400, { error: err.message || 'Could not verify checkout session' });
     }
   }
 
-  // Stripe Webhook Handler
   if (req.method === 'POST' && pathname === '/api/stripe/webhook') {
     try {
       const body = await parseRequestBody(req);
       const event = typeof body === 'string' ? JSON.parse(body) : body;
 
-      const users = loadUsers();
       if (event.type === 'checkout.session.completed') {
         const session = event.data?.object;
         const userId = session?.client_reference_id || session?.metadata?.userId;
-        if (userId && users[userId]) {
-          users[userId].plan = 'vip';
-          users[userId].isVIP = true;
-          users[userId].stripeCustomerId = session.customer;
-          users[userId].stripeSubscriptionId = session.subscription;
-          users[userId].vipExpiresAt = Date.now() + (31 * 24 * 60 * 60 * 1000);
-          saveUsers(users);
-          console.log(`[Stripe Webhook] Upgraded user ${userId} to VIP`);
+        if (userId && UUID_REGEX.test(userId)) {
+          await callSupabaseRPC('aurora_activate_vip_payment', {
+            p_server_secret: AURORA_SERVER_SECRET,
+            p_account_id: userId,
+            p_stripe_customer_id: session.customer || null,
+            p_stripe_subscription_id: session.subscription || null,
+            p_stripe_session_id: session.id || null,
+            p_amount_cents: session.amount_total || 999,
+            p_currency: (session.currency || 'usd').toUpperCase()
+          });
+          console.log(`[Stripe Webhook] Upgraded account ${userId} to VIP`);
         }
       } else if (event.type === 'customer.subscription.deleted') {
         const sub = event.data?.object;
-        for (const uid of Object.keys(users)) {
-          if (users[uid].stripeSubscriptionId === sub.id) {
-            users[uid].plan = 'free';
-            users[uid].isVIP = false;
-            saveUsers(users);
-            console.log(`[Stripe Webhook] Subscription cancelled for user ${uid}`);
-          }
+        if (sub?.id) {
+          await callSupabaseRPC('aurora_revoke_vip_subscription', {
+            p_server_secret: AURORA_SERVER_SECRET,
+            p_stripe_subscription_id: sub.id
+          });
+          console.log(`[Stripe Webhook] Subscription cancelled: ${sub.id}`);
         }
       }
 
@@ -1258,152 +1028,97 @@ async function handleRequest(req, res) {
   }
 
   // ==========================================
-  // ADMIN COMMAND CENTER & VISITS DASHBOARD
+  // ADMIN COMMAND CENTER (See Everything in Supabase)
   // ==========================================
 
-  // Admin Verification Helper
-  function verifyAdminAccess() {
-    const authData = getUserByToken(getAuthToken(req));
-    if (!authData) {
-      sendJSON(res, 401, { error: 'Authentication required' });
-      return null;
+  if (req.method === 'GET' && (pathname === '/api/admin/overview' || pathname === '/api/admin/dashboard')) {
+    try {
+      const rpcRes = await callSupabaseRPC('aurora_admin_dashboard', {
+        p_token: getAuthToken(req)
+      });
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 403, { error: rpcRes.error });
+      }
+      return sendJSON(res, 200, {
+        stats: rpcRes.stats,
+        dailyHistory: rpcRes.dailyHistory || {},
+        accounts: rpcRes.accounts || [],
+        recentStreams: rpcRes.recentStreams || [],
+        recentPayments: rpcRes.recentPayments || []
+      });
+    } catch (err) {
+      return sendJSON(res, 500, { error: err.message || 'Failed to load admin dashboard' });
     }
-    if (authData.user.role !== 'admin') {
-      sendJSON(res, 403, { error: 'Admin privileges required' });
-      return null;
-    }
-    return authData;
   }
 
-  // GET /api/admin/overview: Real-time Stats, Visits & Summary
-  if (req.method === 'GET' && pathname === '/api/admin/overview') {
-    const adminAuth = verifyAdminAccess();
-    if (!adminAuth) return;
-
-    const users = loadUsers();
-    const analytics = loadAnalytics();
-    const userList = Object.values(users);
-
-    const totalUsers = userList.length;
-    const totalVIP = userList.filter(u => u.plan === 'vip' || u.isVIP || u.role === 'admin').length;
-    const totalAdmins = userList.filter(u => u.role === 'admin').length;
-
-    const today = new Date().toISOString().slice(0, 10);
-    const todayStats = (analytics.daily && analytics.daily[today]) || { visits: 0, uniques: [], streams: 0 };
-
-    return sendJSON(res, 200, {
-      stats: {
-        totalVisits: analytics.totalVisits || 0,
-        todayVisits: todayStats.visits || 0,
-        todayUniques: (todayStats.uniques || []).length,
-        totalStreams: analytics.streams?.total || 0,
-        totalUsers,
-        totalVIP,
-        totalAdmins,
-        conversionRate: totalUsers > 0 ? ((totalVIP / totalUsers) * 100).toFixed(1) + '%' : '0%'
-      },
-      dailyHistory: analytics.daily || {},
-      recentStreams: (analytics.streams?.recent || []).slice(0, 15)
-    });
-  }
-
-  // GET /api/admin/users: List all registered accounts
   if (req.method === 'GET' && pathname === '/api/admin/users') {
-    const adminAuth = verifyAdminAccess();
-    if (!adminAuth) return;
-
-    const users = loadUsers();
-    const list = Object.values(users).map(u => ({
-      id: u.id,
-      email: u.email,
-      username: u.username,
-      role: u.role || 'user',
-      plan: (u.plan === 'vip' || u.isVIP || u.role === 'admin') ? 'vip' : 'free',
-      isVIP: u.plan === 'vip' || !!u.isVIP || u.role === 'admin',
-      vipExpiresAt: u.vipExpiresAt || null,
-      createdAt: u.createdAt || null,
-      profilesCount: (u.profiles || []).length
-    }));
-
-    return sendJSON(res, 200, { users: list });
+    try {
+      const rpcRes = await callSupabaseRPC('aurora_admin_dashboard', {
+        p_token: getAuthToken(req)
+      });
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 403, { error: rpcRes.error });
+      }
+      return sendJSON(res, 200, { users: rpcRes.accounts || [] });
+    } catch (err) {
+      return sendJSON(res, 500, { error: err.message || 'Failed to load accounts' });
+    }
   }
 
-  // POST /api/admin/users/tier: Change user tier (Give/Revoke VIP)
   if (req.method === 'POST' && pathname === '/api/admin/users/tier') {
-    const adminAuth = verifyAdminAccess();
-    if (!adminAuth) return;
-
     try {
       const body = await parseRequestBody(req);
-      const { userId, plan } = body;
-      const users = loadUsers();
-      if (!users[userId]) {
-        return sendJSON(res, 404, { error: 'User not found' });
+      if (!UUID_REGEX.test(body.userId || '')) {
+        return sendJSON(res, 400, { error: 'Invalid user ID' });
       }
-
-      users[userId].plan = plan === 'vip' ? 'vip' : 'free';
-      users[userId].isVIP = plan === 'vip';
-      if (plan === 'vip') {
-        users[userId].vipExpiresAt = Date.now() + (365 * 24 * 60 * 60 * 1000); // 1 year grant
-      }
-      saveUsers(users);
-
-      return sendJSON(res, 200, {
-        success: true,
-        user: sanitizeUser(users[userId]),
-        message: `User ${users[userId].username} plan updated to ${plan.toUpperCase()}`
+      const rpcRes = await callSupabaseRPC('aurora_admin_set_vip', {
+        p_token: getAuthToken(req),
+        p_target_account_id: body.userId,
+        p_is_vip: body.plan === 'vip'
       });
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 400, { error: rpcRes.error });
+      }
+      return sendJSON(res, 200, rpcRes);
     } catch (err) {
-      return sendJSON(res, 400, { error: err.message });
+      return sendJSON(res, 500, { error: err.message });
     }
   }
 
-  // POST /api/admin/users/role: Promote/Demote Admin
-  if (req.method === 'POST' && pathname === '/api/admin/users/role') {
-    const adminAuth = verifyAdminAccess();
-    if (!adminAuth) return;
-
+  if (req.method === 'POST' && pathname === '/api/admin/users/reset-password') {
     try {
       const body = await parseRequestBody(req);
-      const { userId, role } = body;
-      const users = loadUsers();
-      if (!users[userId]) {
-        return sendJSON(res, 404, { error: 'User not found' });
+      if (!UUID_REGEX.test(body.userId || '')) {
+        return sendJSON(res, 400, { error: 'Invalid user ID' });
       }
-
-      users[userId].role = role === 'admin' ? 'admin' : 'user';
-      saveUsers(users);
-
-      return sendJSON(res, 200, {
-        success: true,
-        user: sanitizeUser(users[userId]),
-        message: `User ${users[userId].username} role set to ${role}`
+      const rpcRes = await callSupabaseRPC('aurora_admin_reset_password', {
+        p_token: getAuthToken(req),
+        p_target_account_id: body.userId,
+        p_new_password: body.newPassword || ''
       });
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 400, { error: rpcRes.error });
+      }
+      return sendJSON(res, 200, rpcRes);
     } catch (err) {
-      return sendJSON(res, 400, { error: err.message });
+      return sendJSON(res, 500, { error: err.message });
     }
   }
 
-  // DELETE /api/admin/users/:id: Remove an account
-  const adminDeleteUserMatch = pathname.match(/^\/api\/admin\/users\/(usr_[a-zA-Z0-9]+)$/);
+  const adminDeleteUserMatch = pathname.match(/^\/api\/admin\/users\/([0-9a-f-]{36})$/i);
   if (req.method === 'DELETE' && adminDeleteUserMatch) {
-    const adminAuth = verifyAdminAccess();
-    if (!adminAuth) return;
-
-    const targetId = adminDeleteUserMatch[1];
-    if (adminAuth.user.id === targetId) {
-      return sendJSON(res, 400, { error: 'You cannot delete your own admin account.' });
+    try {
+      const rpcRes = await callSupabaseRPC('aurora_admin_delete_account', {
+        p_token: getAuthToken(req),
+        p_target_account_id: adminDeleteUserMatch[1]
+      });
+      if (rpcRes.error) {
+        return sendJSON(res, rpcRes.status || 400, { error: rpcRes.error });
+      }
+      return sendJSON(res, 200, rpcRes);
+    } catch (err) {
+      return sendJSON(res, 500, { error: err.message });
     }
-
-    const users = loadUsers();
-    if (!users[targetId]) {
-      return sendJSON(res, 404, { error: 'User not found' });
-    }
-
-    delete users[targetId];
-    saveUsers(users);
-
-    return sendJSON(res, 200, { success: true, message: 'Account deleted successfully' });
   }
 
   // 1. API: /api/trending
@@ -1593,29 +1308,53 @@ async function handleRequest(req, res) {
   // 8. API: /api/stream/movie/:id
   const streamMovieMatch = pathname.match(/^\/api\/stream\/movie\/([^/]+)$/);
   if (streamMovieMatch) {
-    const authData = getUserByToken(getAuthToken(req));
-    if (!authData) {
-      return sendJSON(res, 401, { error: 'Account required. Please create an account or sign in to watch.' });
+    try {
+      const movieId = streamMovieMatch[1];
+      const profileId = UUID_REGEX.test(query.profileId || '') ? query.profileId : null;
+      const title = (query.title || `Movie #${movieId}`).slice(0, 120);
+      const streamRes = await callSupabaseRPC('aurora_record_stream', {
+        p_token: getAuthToken(req),
+        p_profile_id: profileId,
+        p_media_id: String(movieId),
+        p_media_type: 'movie',
+        p_title: title,
+        p_season: null,
+        p_episode: null
+      });
+      if (streamRes.error) {
+        return sendJSON(res, streamRes.status || 401, { error: streamRes.error });
+      }
+      return sendJSON(res, 200, getMovieStreamSources(movieId, Boolean(streamRes.isVip)));
+    } catch (err) {
+      return sendJSON(res, 500, { error: err.message || 'Could not resolve movie stream' });
     }
-    const movieId = streamMovieMatch[1];
-    const isVip = Boolean(authData.user.plan === 'vip' || authData.user.role === 'admin' || authData.user.isVIP);
-    recordStream(`Movie #${movieId}`, 'movie', movieId, isVip);
-    return sendJSON(res, 200, getMovieStreamSources(movieId, isVip));
   }
 
   // 9. API: /api/stream/tv/:id/:season/:episode
   const streamTvMatch = pathname.match(/^\/api\/stream\/tv\/([^/]+)\/(\d+)\/(\d+)$/);
   if (streamTvMatch) {
-    const authData = getUserByToken(getAuthToken(req));
-    if (!authData) {
-      return sendJSON(res, 401, { error: 'Account required. Please create an account or sign in to watch.' });
+    try {
+      const tvId = streamTvMatch[1];
+      const season = parseInt(streamTvMatch[2], 10) || 1;
+      const episode = parseInt(streamTvMatch[3], 10) || 1;
+      const profileId = UUID_REGEX.test(query.profileId || '') ? query.profileId : null;
+      const title = (query.title || `TV #${tvId}`).slice(0, 120);
+      const streamRes = await callSupabaseRPC('aurora_record_stream', {
+        p_token: getAuthToken(req),
+        p_profile_id: profileId,
+        p_media_id: String(tvId),
+        p_media_type: 'tv',
+        p_title: title,
+        p_season: season,
+        p_episode: episode
+      });
+      if (streamRes.error) {
+        return sendJSON(res, streamRes.status || 401, { error: streamRes.error });
+      }
+      return sendJSON(res, 200, getTvStreamSources(tvId, season, episode, Boolean(streamRes.isVip)));
+    } catch (err) {
+      return sendJSON(res, 500, { error: err.message || 'Could not resolve TV stream' });
     }
-    const tvId = streamTvMatch[1];
-    const season = streamTvMatch[2];
-    const episode = streamTvMatch[3];
-    const isVip = Boolean(authData.user.plan === 'vip' || authData.user.role === 'admin' || authData.user.isVIP);
-    recordStream(`TV #${tvId} S${season}E${episode}`, 'tv', tvId, isVip);
-    return sendJSON(res, 200, getTvStreamSources(tvId, season, episode, isVip));
   }
 
   // 10. Serve Static Files from web/
@@ -1643,7 +1382,7 @@ function startServer(portToListen) {
     console.log(`=======================================================`);
     console.log(`  AURORA Streaming Server is running!`);
     console.log(`  Access URL: http://localhost:${portToListen}`);
-    console.log(`  Environment: Zero-dependency Node.js native server`);
+    console.log(`  Database: Supabase Postgres (${SUPABASE_URL})`);
     console.log(`  TMDB Integrated: Active (Key: ${TMDB_API_KEY.slice(0, 8)}...)`);
     console.log(`=======================================================`);
 

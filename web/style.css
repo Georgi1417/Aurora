@@ -2382,6 +2382,28 @@ body.no-hero-view .main-content {
   color: rgba(255, 255, 255, 0.7);
 }
 
+.form-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.auth-forgot-btn {
+  background: none;
+  border: none;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--transition-fast);
+  padding: 0;
+}
+
+.auth-forgot-btn:hover {
+  color: #FF5A62;
+  text-decoration: underline;
+}
+
 .form-group input {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -3060,6 +3082,11 @@ body.no-hero-view .main-content {
   letter-spacing: 2px;
   font-weight: 800;
   color: var(--text-primary);
+}
+
+html.hide-welcome-screen #starterScreen,
+.starter-screen.dismissed {
+  display: none !important;
 }
 
 .starter-screen {
@@ -4761,4 +4788,251 @@ body.no-hero-view .main-content {
   .admin-stats-grid {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+
+/* ==========================================================================
+   FREE-TIER PLAYER ADVERTISEMENT OVERLAY & BANNER (ZERO ADS FOR VIP)
+   ========================================================================== */
+.player-ad-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: radial-gradient(circle at center, rgba(16, 16, 24, 0.96) 0%, rgba(5, 5, 9, 0.99) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.player-ad-card {
+  width: 100%;
+  max-width: 520px;
+  background: rgba(24, 24, 34, 0.95);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 14px;
+  padding: 22px 24px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 30px rgba(245, 158, 11, 0.15);
+  text-align: center;
+}
+
+.player-ad-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  font-size: 0.78rem;
+}
+
+.player-ad-badge {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.player-ad-timer {
+  color: rgba(255, 255, 255, 0.8);
+  font-weight: 600;
+}
+
+.player-ad-icon {
+  font-size: 2.2rem;
+  margin-bottom: 8px;
+}
+
+.player-ad-content h4 {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: #ffffff;
+  margin-bottom: 8px;
+}
+
+.player-ad-content p {
+  font-size: 0.88rem;
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1.5;
+  margin-bottom: 16px;
+}
+
+.player-ad-progress-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 18px;
+}
+
+.player-ad-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #f59e0b 0%, #ef4444 100%);
+  transition: width 0.25s linear;
+}
+
+.player-ad-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.player-ad-upgrade-btn {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%) !important;
+  color: #111 !important;
+  font-weight: 800 !important;
+}
+
+.player-ad-skip-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.player-ad-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: rgba(245, 158, 11, 0.12);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.28);
+  font-size: 0.84rem;
+  color: rgba(255, 255, 255, 0.88);
+  flex-wrap: wrap;
+}
+
+.player-ad-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.player-ad-pill {
+  background: #f59e0b;
+  color: #111;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+
+/* Continue Watching remove button */
+.continue-card {
+  position: relative;
+}
+
+.continue-remove-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 6;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #fff;
+  font-size: 1rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s ease, background 0.2s ease;
+}
+
+.continue-card:hover .continue-remove-btn {
+  opacity: 1;
+}
+
+.continue-remove-btn:hover {
+  background: #e50914;
+  border-color: #e50914;
+}
+
+/* Account Hub Password Change */
+.hub-password-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.hub-password-section h4 {
+  font-size: 0.88rem;
+  color: rgba(255, 255, 255, 0.8);
+  margin-bottom: 10px;
+}
+
+.hub-password-form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hub-password-form input {
+  flex: 1 1 150px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: #fff;
+  font-size: 0.84rem;
+}
+
+/* Admin Account Deep Inspector */
+.admin-inspector-panel {
+  margin-top: 18px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+
+.admin-inspector-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.admin-inspector-profiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.admin-profile-card {
+  background: rgba(15, 15, 22, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.admin-profile-card h5 {
+  font-size: 0.95rem;
+  color: #fff;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.admin-profile-shows-list {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.admin-profile-shows-list li {
+  padding: 4px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.07);
 }
