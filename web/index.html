@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600;1,700&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=7.1">
+  <link rel="stylesheet" href="style.css?v=7.2">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎬</text></svg>">
   <script>
     try {
@@ -1000,7 +1000,7 @@
           </div>
         </div>
 
-        <div class="vip-pricing-box">
+        <div class="vip-pricing-box" id="vipPricingBox">
           <div class="pricing-left">
             <span class="price-amount">$9.99</span>
             <span class="price-period">/ month</span>
@@ -1014,7 +1014,15 @@
           </button>
         </div>
 
-        <div class="vip-guarantee-note">
+        <div class="vip-active-banner" id="vipActiveBanner" style="display: none;">
+          <div class="vip-active-icon">✅</div>
+          <div class="vip-active-text">
+            <h4 id="vipActiveHeading">VIP Membership Active</h4>
+            <p id="vipActiveSubtext">All 100% Ad-Free 4K Ultra HD perks are unlocked on your account.</p>
+          </div>
+        </div>
+
+        <div class="vip-guarantee-note" id="vipGuaranteeNote">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
           <span>End-to-End Encrypted via Stripe Payments Inc.</span>
         </div>
@@ -1200,6 +1208,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=7.1"></script>
+  <script src="app.js?v=7.2"></script>
 </body>
 </html>

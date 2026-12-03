@@ -359,6 +359,11 @@
     hubVipBadge: document.querySelector('.hub-vip-badge'),
     vipModal: document.getElementById('vipModal'),
     vipCloseBtn: document.getElementById('vipCloseBtn'),
+    vipPricingBox: document.getElementById('vipPricingBox'),
+    vipGuaranteeNote: document.getElementById('vipGuaranteeNote'),
+    vipActiveBanner: document.getElementById('vipActiveBanner'),
+    vipActiveHeading: document.getElementById('vipActiveHeading'),
+    vipActiveSubtext: document.getElementById('vipActiveSubtext'),
     vipStripeCheckoutBtn: document.getElementById('vipStripeCheckoutBtn'),
     adminModal: document.getElementById('adminModal'),
     adminCloseBtn: document.getElementById('adminCloseBtn'),
@@ -1135,6 +1140,31 @@
       showToast('Please sign in or register before subscribing to VIP');
       return;
     }
+
+    const isVIP = isCurrentUserVIP();
+    const isAdmin = state.currentUser.role === 'admin';
+
+    if (el.vipPricingBox) el.vipPricingBox.style.display = isVIP ? 'none' : 'flex';
+    if (el.vipGuaranteeNote) el.vipGuaranteeNote.style.display = isVIP ? 'none' : 'flex';
+    if (el.vipActiveBanner) {
+      el.vipActiveBanner.style.display = isVIP ? 'flex' : 'none';
+      if (isVIP) {
+        if (el.vipActiveHeading) {
+          el.vipActiveHeading.textContent = isAdmin ? '⚡ Administrator VIP Active' : '👑 Aurora VIP Membership Active';
+        }
+        if (el.vipActiveSubtext) {
+          if (isAdmin) {
+            el.vipActiveSubtext.textContent = 'Lifetime Admin VIP access is unlocked — zero ads and 4K servers active.';
+          } else if (state.currentUser.vipExpiresAt) {
+            const exp = new Date(state.currentUser.vipExpiresAt).toLocaleDateString();
+            el.vipActiveSubtext.textContent = `Your VIP subscription is active (renews/valid through ${exp}). Enjoy 100% ad-free 4K streaming!`;
+          } else {
+            el.vipActiveSubtext.textContent = 'All 100% Ad-Free 4K Ultra HD perks are unlocked on your account.';
+          }
+        }
+      }
+    }
+
     if (el.vipModal) {
       el.vipModal.classList.add('active');
       el.vipModal.setAttribute('aria-hidden', 'false');
