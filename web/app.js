@@ -126,10 +126,10 @@
       isAdShieldActive: true
     },
 
-    // Authentication & Netflix Multi-Profiles
-    authToken: localStorage.getItem('aurora_auth_token') || null,
+    // Authentication & Multi-Profiles (isolated per browser tab via sessionStorage)
+    authToken: sessionStorage.getItem('aurora_auth_token') || null,
     currentUser: null,
-    activeProfile: JSON.parse(localStorage.getItem('aurora_active_profile') || 'null'),
+    activeProfile: JSON.parse(sessionStorage.getItem('aurora_active_profile') || 'null'),
     profileWatchlist: [],
     profileHistory: [],
     isManageProfilesMode: false,
@@ -458,16 +458,19 @@
       // Validate or set active profile
       const profiles = state.currentUser.profiles || [];
       if (profiles.length > 0) {
-        if (!state.activeProfile || !profiles.some(p => p.id === state.activeProfile.id)) {
+        const hadValidProfile = Boolean(state.activeProfile && profiles.some(p => p.id === state.activeProfile.id));
+        if (!hadValidProfile) {
           state.activeProfile = profiles[0];
         } else {
           // Refresh active profile metadata
           state.activeProfile = profiles.find(p => p.id === state.activeProfile.id);
         }
-        localStorage.setItem('aurora_active_profile', JSON.stringify(state.activeProfile));
+        sessionStorage.setItem('aurora_active_profile', JSON.stringify(state.activeProfile));
         loadActiveProfileData();
-        // First thing that pops up for logged-in user: Who's watching?
-        setTimeout(() => openProfilesScreen(), 200);
+        // Only show "Who's watching?" if the tab hasn't chosen a profile yet
+        if (!hadValidProfile && profiles.length > 1) {
+          setTimeout(() => openProfilesScreen(), 200);
+        }
       } else {
         openProfilesScreen();
       }
@@ -637,7 +640,7 @@
         });
 
         state.authToken = data.token;
-        localStorage.setItem('aurora_auth_token', data.token);
+        sessionStorage.setItem('aurora_auth_token', data.token);
         state.currentUser = data.user;
         setActiveProfile(data.activeProfile);
 
@@ -654,7 +657,7 @@
         });
 
         state.authToken = data.token;
-        localStorage.setItem('aurora_auth_token', data.token);
+        sessionStorage.setItem('aurora_auth_token', data.token);
         state.currentUser = data.user;
         setActiveProfile(data.activeProfile);
 
@@ -761,7 +764,7 @@
   // --- Profile Switching & "Who's Watching?" ---
   function setActiveProfile(profile) {
     state.activeProfile = profile;
-    localStorage.setItem('aurora_active_profile', JSON.stringify(profile));
+    sessionStorage.setItem('aurora_active_profile', JSON.stringify(profile));
     renderNavUserUI();
     loadActiveProfileData();
 
@@ -1613,7 +1616,7 @@
         });
 
         state.authToken = data.token;
-        localStorage.setItem('aurora_auth_token', data.token);
+        sessionStorage.setItem('aurora_auth_token', data.token);
         state.currentUser = data.user;
         setActiveProfile(data.activeProfile);
 
@@ -1628,7 +1631,7 @@
         });
 
         state.authToken = data.token;
-        localStorage.setItem('aurora_auth_token', data.token);
+        sessionStorage.setItem('aurora_auth_token', data.token);
         state.currentUser = data.user;
         setActiveProfile(data.activeProfile);
 
@@ -1652,8 +1655,8 @@
     state.authToken = null;
     state.currentUser = null;
     state.activeProfile = null;
-    localStorage.removeItem('aurora_auth_token');
-    localStorage.removeItem('aurora_active_profile');
+    sessionStorage.removeItem('aurora_auth_token');
+    sessionStorage.removeItem('aurora_active_profile');
     renderNavUserUI();
     loadActiveProfileData();
     closeDropdown();
