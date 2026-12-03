@@ -11,65 +11,17 @@
   const TMDB_BACKDROP_BASE = 'https://image.tmdb.org/t/p/original';
   const NO_POSTER_SVG = `data:image/svg+xml;charset=UTF-8,%3Csvg%20width%3D%22300%22%20height%3D%22450%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20300%20450%22%20preserveAspectRatio%3D%22none%22%3E%3Cdefs%3E%3Cstyle%20type%3D%22text%2Fcss%22%3E%23holder%7Bfill%3A%23222%3Bfont-weight%3Abold%3Bfont-family%3AInter%2Csans-serif%3Bfont-size%3A18pt%7D%3C%2Fstyle%3E%3C%2Fdefs%3E%3Cg%20id%3D%22holder%22%3E%3Crect%20width%3D%22300%22%20height%3D%22450%22%20fill%3D%22%23181818%22%3E%3C%2Frect%3E%3Ctext%20x%3D%2230%25%22%20y%3D%2250%25%22%20fill%3D%22%23555%22%3ENo%20Poster%3C%2Ftext%3E%3C%2Fg%3E%3C%2Fsvg%3E`;
 
-  // Netflix-style Preset Avatars
-  // Cinematic Noir Presets & Portraits (Ref Image 3 Alex Morgan)
+  // Clean Default Icon Avatars (Netflix-style gradient circles + crisp SVG icons)
   const AVATARS = [
-    {
-      id: 'avatar-red',
-      name: 'Alex (Noir)',
-      img: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80',
-      badge: '👑 Premium Member',
-      icon: 'detective'
-    },
-    {
-      id: 'avatar-blue',
-      name: 'Director (Cinema)',
-      img: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=300&q=80',
-      badge: '🎬 VIP Director',
-      icon: 'film'
-    },
-    {
-      id: 'avatar-yellow',
-      name: 'Hollywood Star',
-      img: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
-      badge: '⭐ VIP Gold',
-      icon: 'star'
-    },
-    {
-      id: 'avatar-green',
-      name: 'Shadow Detective',
-      img: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=300&q=80',
-      badge: '🕵️ Classic Noir',
-      icon: 'detective'
-    },
-    {
-      id: 'avatar-purple',
-      name: 'Velvet VIP',
-      img: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=300&q=80',
-      badge: '👑 Lifetime VIP',
-      icon: 'crown'
-    },
-    {
-      id: 'avatar-pink',
-      name: 'Film Curator',
-      img: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=300&q=80',
-      badge: '❤️ Film Curator',
-      icon: 'heart'
-    },
-    {
-      id: 'avatar-teal',
-      name: '4K Archival',
-      img: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=300&q=80',
-      badge: '📽️ 4K Archival',
-      icon: 'compass'
-    },
-    {
-      id: 'avatar-kids',
-      name: 'Kids Cinema',
-      img: 'https://images.unsplash.com/photo-1566492031773-4f4e44671857?auto=format&fit=crop&w=300&q=80',
-      badge: '✨ Kids Cinema',
-      icon: 'rainbow'
-    }
+    { id: 'avatar-red', name: 'Crimson', badge: '🎬 Aurora Member', icon: 'detective' },
+    { id: 'avatar-blue', name: 'Ocean Blue', badge: '🎬 Cinema Fan', icon: 'film' },
+    { id: 'avatar-gold', name: 'Gold Crown', badge: '👑 VIP Gold', icon: 'crown' },
+    { id: 'avatar-yellow', name: 'Starlight', badge: '⭐ Top Watcher', icon: 'star' },
+    { id: 'avatar-green', name: 'Emerald', badge: '🕵️ Noir Fan', icon: 'detective' },
+    { id: 'avatar-purple', name: 'Royal Velvet', badge: '👑 Cinema Club', icon: 'crown' },
+    { id: 'avatar-pink', name: 'Rose', badge: '❤️ Film Lover', icon: 'heart' },
+    { id: 'avatar-teal', name: 'Teal Explorer', badge: '📽️ Explorer', icon: 'compass' },
+    { id: 'avatar-kids', name: 'Kids Cinema', badge: '✨ Kids Mode', icon: 'rainbow' }
   ];
 
   function getAvatarIconSvg(iconType) {
@@ -550,12 +502,7 @@
     const safeClass = avatarClass || 'avatar-red';
     elem.classList.add(safeClass);
     const avatar = AVATARS.find(a => a.id === safeClass) || AVATARS[0];
-    elem.innerHTML = `
-      <img class="profile-avatar-img" src="${avatar.img}" alt="${avatar.name}" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
-      <div class="avatar-fallback-icon" style="display: none;">
-        ${getAvatarIconSvg(avatar.icon)}
-      </div>
-    `;
+    elem.innerHTML = getAvatarIconSvg(avatar.icon);
   }
 
   // --- Starter Welcome Screen Controls (Image 2 Reference) ---
@@ -836,10 +783,7 @@
       card.innerHTML = `
         <div class="profile-card-avatar-wrap">
           <div class="avatar-badge avatar-lg ${escapeHTML(p.avatar)}">
-            <img class="profile-avatar-img" src="${avatarDef.img}" alt="${escapeHTML(p.name)}" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
-            <div class="avatar-fallback-icon" style="display: none;">
-              ${getAvatarIconSvg(avatarDef.icon)}
-            </div>
+            ${getAvatarIconSvg(avatarDef.icon)}
           </div>
           ${p.isKids ? '<span class="profile-kids-badge">KIDS</span>' : ''}
           <div class="profile-edit-icon">
@@ -921,12 +865,9 @@
     el.avatarPalette.innerHTML = '';
     AVATARS.forEach(a => {
       const item = document.createElement('div');
-      item.className = `palette-item ${state.selectedAvatarForEdit === a.id ? 'selected' : ''}`;
+      item.className = `palette-item ${a.id} ${state.selectedAvatarForEdit === a.id ? 'selected' : ''}`;
       item.title = a.name;
-      item.innerHTML = `
-        <img class="profile-avatar-img" src="${a.img}" alt="${a.name}" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
-        <div class="avatar-fallback-icon" style="display: none;">${getAvatarIconSvg(a.icon)}</div>
-      `;
+      item.innerHTML = getAvatarIconSvg(a.icon);
       item.addEventListener('click', () => {
         state.selectedAvatarForEdit = a.id;
         setAvatarElementClassAndIcon(el.profileEditSelectedAvatar, a.id);
