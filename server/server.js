@@ -104,7 +104,6 @@ function createStripeCheckoutSession({ email, userId, priceId, successUrl, cance
     if (!secretKey) return reject(new Error('STRIPE_SECRET_KEY is not configured in .env'));
 
     const payload = new URLSearchParams();
-    payload.append('payment_method_types[0]', 'card');
     payload.append('mode', 'subscription');
     if (email) payload.append('customer_email', email);
     payload.append('client_reference_id', userId);
@@ -119,6 +118,7 @@ function createStripeCheckoutSession({ email, userId, priceId, successUrl, cance
       payload.append('line_items[0][price_data][currency]', 'usd');
       payload.append('line_items[0][price_data][product_data][name]', 'AURORA Cinema VIP (Ad-Free & 4K Streams)');
       payload.append('line_items[0][price_data][product_data][description]', 'Unlimited 100% ad-free 4K movie & TV streaming on all devices.');
+      payload.append('line_items[0][price_data][product_data][tax_code]', 'txcd_10401100');
       payload.append('line_items[0][price_data][unit_amount]', '999'); // $9.99/mo
       payload.append('line_items[0][price_data][recurring][interval]', 'month');
       payload.append('line_items[0][quantity]', '1');
